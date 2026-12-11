@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de filamentos</title>
+<meta name="claude:search" content="App para controlar o estoque de rolos de filamento de impressão 3D, registrar impressões com foto da peça e da tela do fatiador, precificar e controlar vendas. Cada rolo tem código de 4 dígitos, cor, peso, marca, fornecedor, preço e dados técnicos; cada impressão desconta os gramas e calcula custo, preço e lucro; cada venda baixa a peça do estoque e soma faturamento e lucro. Parece um inventário com carretéis coloridos, uma galeria de peças e um caixa de vendas.">
+<!--
+DATA MODEL (db, root collections, owner only). Amounts in BRL, weights in grams, dates "YYYY-MM-DD".
+fil/<id>  rolo: {code:"0001" (4 digits, unique), cor, hex:"#rrggbb", mat, peso, usado (g used before registering), preco, marca, forn, data,
+           vaz (mm³/s), flu (flow ratio), tb (°C nozzle), tm (°C bed), pa, dia, fan, sec, obs, criado (ms)}
+imp/<id>  impressão: {nome, data, cli, qtd (pieces), sit:"ok"|"falha", min (print minutes), prep (labor minutes),
+           itens:[{fid:<fil id>, g}], extra (R$), marg ("" = default %), real ("" or price charged), obs,
+           fotoProd, fotoTela (asset ids), criado (ms)}   Stock left on a roll = peso - usado - sum of itens.g.
+ven/<id>  venda: {data, impId (imp id or ""), prod (name), qtd, unit (price per piece), custoUnit (cost per piece),
+           tax (% platform), impo (% tax), frete (R$ seller-paid extra), canal, cli, pago:true|false, obs, criado (ms)}
+cfg/main  {w, kwh, imp, vida, man, mao, prep, fal, emb, tax, impo, marg, minMat, outros:[{n, v, t:"hora"|"peca"|"mes"}]}
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f0f0f);--ink:light-dark(#111,#f2f2f2);--mut:light-dark(#5d5d5d,#a9a9a9);--line:light-dark(#dcdcdc,#2e2e2e);--soft:light-dark(#f3f3f1,#1a1a1a);--acc:#ff5a1f;--accInk:#fff;--ok:light-dark(#0b7a3b,#4fd18a);--bad:light-dark(#c4001d,#ff6b7d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-stretch:112%;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:18px}
+img{max-width:100%}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--ink);padding-bottom:0}
+.top{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:end;justify-content:space-between}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:24px;border-top:2px solid var(--ink)}
+.kpi{padding:12px 16px 14px 0}
+.kpi b{display:block;font-size:clamp(22px,3.2vw,34px);font-stretch:112%;font-weight:800;line-height:1.1}
+.kpi span{color:var(--mut);font-size:14px}
+.kpi.hot b{color:var(--acc)}
+@media(max-width:640px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+nav{display:flex;gap:4px;margin-top:20px;overflow-x:auto;border-bottom:2px solid var(--ink)}
+nav a{flex:none;padding:12px 16px;color:var(--ink);text-decoration:none;font-weight:700;border-radius:8px 8px 0 0}
+nav a[aria-current]{background:var(--ink);color:var(--bg)}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.note,.meta{font-size:14px;color:var(--mut)}
+.mode{font-size:14px;color:var(--mut);text-align:right}
+button,.btn{font:inherit;font-weight:700;min-height:44px;padding:8px 16px;border-radius:8px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;justify-content:center}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+button.ghost{border-color:transparent;background:transparent;text-decoration:underline;padding-inline:8px}
+button.dan{color:var(--bad);border-color:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+label{display:grid;gap:4px;font-size:14px;font-weight:600}
+input,select,textarea{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+textarea{min-height:70px}
+input[type=color]{padding:2px;width:56px;flex:none}
+input[type=checkbox]{width:22px;min-height:22px;height:22px;accent-color:var(--acc)}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:600px){.g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.full{grid-column:1/-1}
+fieldset{border:0;border-top:2px solid var(--ink);padding:14px 0 4px;margin:18px 0 0}
+legend{font-weight:800;font-stretch:112%;padding-right:10px;font-size:17px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sp{flex:1}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:20px}
+.tools label{flex:1 1 200px}
+.mats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.mat{border:1.5px solid var(--line);border-radius:999px;padding:6px 14px;font-size:14px}
+.mat b{font-weight:800}
+.mat.low{border-color:var(--acc);background:var(--acc);color:var(--accInk)}
+.spools{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px}
+.spool{border:1.5px solid var(--line);border-radius:14px;padding:14px;background:var(--bg);text-align:left;display:grid;gap:8px;cursor:pointer;font:inherit;color:inherit}
+.spool:hover{border-color:var(--ink)}
+.spool svg{width:100%;height:auto;max-width:170px;justify-self:center}
+.code{font-stretch:125%;font-weight:800;font-size:26px;line-height:1}
+.bar{height:10px;border-radius:5px;background:var(--soft);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ink)}
+.bar.low i{background:var(--acc)}
+.low .code::after{content:" baixo";font-size:13px;color:var(--acc);font-stretch:100%;vertical-align:middle}
+.empty{border:2px dashed var(--line);border-radius:14px;padding:32px;text-align:center;color:var(--mut)}
+.split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:28px;align-items:start}
+@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--soft);border-radius:14px;padding:18px}
+.items{display:grid;gap:8px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 110px 44px;gap:8px;align-items:end}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid var(--line);vertical-align:-2px;margin-right:6px}
+.brk{display:grid;gap:6px}
+.brk div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:15px}
+.brk .b{grid-column:1/-1;height:6px;background:var(--bg);border-radius:3px;overflow:hidden}
+.brk .b i{display:block;height:100%;background:var(--ink)}
+.price{border-top:2px solid var(--ink);margin-top:12px;padding-top:12px;display:grid;gap:4px}
+.big{font-size:clamp(30px,5vw,44px);font-weight:800;font-stretch:112%;color:var(--acc);line-height:1.1}
+.photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.ph{border:2px dashed var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;align-content:start}
+.ph img{border-radius:8px;max-height:160px;object-fit:cover;width:100%}
+@media(max-width:520px){.photos{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:8px;border-bottom:2px solid var(--ink)}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:var(--ok);font-weight:700}.neg{color:var(--bad);font-weight:700}
+.bars{display:grid;gap:6px;margin:8px 0 24px}
+.br{display:grid;grid-template-columns:minmax(70px,140px) minmax(0,1fr) 110px;gap:10px;align-items:center;font-size:14px}
+.br .t{height:18px;background:var(--soft);border-radius:4px;position:relative;overflow:hidden}
+.br .t i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.br .t u{position:absolute;inset:0 auto 0 0;background:var(--acc);text-decoration:none}
+.br .v{text-align:right}
+.reps{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px;margin-top:8px}
+/* gallery */
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+.card{border:1.5px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg);display:grid;grid-template-rows:auto 1fr;cursor:pointer;text-align:left;font:inherit;color:inherit;padding:0}
+.card:hover{border-color:var(--ink)}
+.thumb{aspect-ratio:4/3;background:var(--soft);display:grid;place-items:center;position:relative;overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb .stk{position:absolute;left:10px;top:10px;background:var(--ink);color:var(--bg);font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px}
+.thumb .stk.z{background:var(--bg);color:var(--mut);border:1px solid var(--line)}
+.cb{padding:12px 14px;display:grid;gap:4px}
+.cb .row{justify-content:space-between}
+.ov{position:fixed;inset:0;background:rgb(0 0 0/.5);display:none;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;z-index:20}
+.ov.on{display:flex}
+.dlg{background:var(--bg);border-radius:16px;max-width:820px;width:100%;padding:clamp(16px,3vw,28px);margin:auto 0}
+.pal{display:flex;flex-wrap:wrap;gap:6px}
+.pal button{width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;border:2px solid var(--line)}
+.pal button[aria-pressed=true]{outline:3px solid var(--acc);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 12px 10px 18px;border-radius:10px;display:none;gap:12px;align-items:center;z-index:30;max-width:calc(100% - 32px)}
+.toast.on{display:flex}
+.toast button{border-color:var(--bg);color:var(--bg);background:transparent;min-height:36px}
+.err{color:var(--bad);font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft)}
+.tag.p{background:var(--acc);color:var(--accInk)}
+[hidden]{display:none!important}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div class="top">
+    <h1>Controle de filamentos</h1>
+    <div class="mode" id="mode">Conectando…</div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <nav id="nav">
+    <a href="#estoque">Estoque</a>
+    <a href="#impressoes">Impressões</a>
+    <a href="#pecas">Peças</a>
+    <a href="#vendas">Vendas</a>
+    <a href="#custos">Custos e margem</a>
+  </nav>
+</div></header>
+
+<main>
+<!-- ESTOQUE -->
+<section class="band" id="v-estoque"><div class="wrap">
+  <div class="mats" id="mats"></div>
+  <div class="tools">
+    <label>Buscar<input id="q" type="search" placeholder="Código, cor, marca, material…"></label>
+    <label style="flex:0 1 180px">Mostrar<select id="fShow"><option value="all">Todos os rolos</option><option value="ok">Com filamento</option><option value="low">Acabando (≤15%)</option><option value="end">Vazios</option></select></label>
+    <button class="pri" id="bNewFil">Cadastrar rolo</button>
+  </div>
+  <div class="spools" id="spools"></div>
+</div></section>
+
+<!-- IMPRESSOES -->
+<section class="band" id="v-impressoes" hidden><div class="wrap">
+  <div class="split">
+    <form id="fImp" autocomplete="off">
+      <div class="row"><h2 id="impTitle">Nova impressão</h2><span class="sp"></span><button type="button" class="ghost" id="bImpReset">Limpar</button></div>
+      <div class="photos">
+        <div class="ph">
+          <b>Foto da tela</b>
+          <img id="pvTela" alt="Foto da tela do fatiador" hidden>
+          <label class="btn" for="iTela">Enviar print da tela</label><input type="file" id="iTela" accept="image/*" hidden>
+          <span class="note" id="msgTela">Tempo e gramas são lidos e preenchidos sozinhos.</span>
+        </div>
+        <div class="ph">
+          <b>Foto da peça</b>
+          <img id="pvProd" alt="Foto da peça impressa" hidden>
+          <label class="btn" for="iProd">Enviar foto da peça</label><input type="file" id="iProd" accept="image/*" hidden>
+          <span class="note" id="msgProd">Aparece na galeria de peças.</span>
+        </div>
+      </div>
+      <fieldset><legend>Peça</legend>
+        <div class="g2">
+          <label class="full">Nome da peça<input id="iNome" required placeholder="Ex.: Suporte de headset"></label>
+          <label>Data<input id="iData" type="date" required></label>
+          <label>Cliente / destino<input id="iCli" list="clis" placeholder="Opcional"></label>
+          <label>Quantidade de peças<input id="iQtd" type="number" min="1" step="1" value="1"></label>
+          <label>Situação<select id="iSit"><option value="ok">Concluída</option><option value="falha">Falhou (consome filamento, sem venda)</option></select></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Tempo e filamento gasto</legend>
+        <div class="g3">
+          <label>Horas<input id="iH" type="number" min="0" step="1" value="0"></label>
+          <label>Minutos<input id="iM" type="number" min="0" max="59" step="1" value="0"></label>
+          <label>Preparo e acabamento (min)<input id="iPrep" type="number" min="0" step="1" value="0"></label>
+        </div>
+        <div class="items" id="items" style="margin-top:12px"></div>
+        <button type="button" id="bAddItem" style="margin-top:8px">Adicionar outro rolo</button>
+      </fieldset>
+      <fieldset><legend>Preço</legend>
+        <div class="g3">
+          <label>Custos extras R$<input id="iExtra" type="number" min="0" step="0.01" value="0" title="Ímãs, parafusos, tinta, insertos…"></label>
+          <label>Margem % (vazio = padrão)<input id="iMarg" type="number" min="0" max="95" step="0.1"></label>
+          <label>Preço combinado R$ (total)<input id="iReal" type="number" min="0" step="0.01" placeholder="Usa o sugerido"></label>
+        </div>
+        <label style="margin-top:12px">Observações<textarea id="iObs"></textarea></label>
+      </fieldset>
+      <p class="err" id="impErr"></p>
+      <div class="row"><button class="pri" type="submit" id="bSaveImp">Salvar impressão e baixar do estoque</button></div>
+    </form>
+    <aside class="panel" aria-live="polite">
+      <h3>Precificação desta impressão</h3>
+      <div class="brk" id="brk" style="margin-top:12px"></div>
+      <div class="price" id="priceBox"></div>
+    </aside>
+  </div>
+  <div style="margin-top:48px">
+    <div class="row"><h2>Histórico de impressões</h2><span class="sp"></span>
+      <label style="flex:0 1 240px">Buscar<input id="qImp" type="search" placeholder="Peça, cliente, código"></label>
+    </div>
+    <div class="scroll" style="margin-top:12px"><table class="stack" id="tImp"><thead><tr><th>Data</th><th>Peça</th><th>Filamentos</th><th class="n">Tempo</th><th class="n">Custo</th><th class="n">Preço sugerido</th><th class="n">Vendidas</th><th></th></tr></thead><tbody></tbody></table></div>
+  </div>
+</div></section>
+
+<!-- PECAS -->
+<section class="band" id="v-pecas" hidden><div class="wrap">
+  <div class="tools">
+    <label>Buscar<input id="qGal" type="search" placeholder="Peça ou cliente"></label>
+    <label style="flex:0 1 200px">Mostrar<select id="fGal"><option value="all">Todas as peças</option><option value="stock">Com peças à venda</option><option value="sold">Esgotadas</option><option value="falha">Falhas</option></select></label>
+  </div>
+  <div class="gal" id="gal"></div>
+</div></section>
+
+<!-- VENDAS -->
+<section class="band" id="v-vendas" hidden><div class="wrap">
+  <div class="split">
+    <form id="fVen" autocomplete="off">
+      <div class="row"><h2 id="venTitle">Registrar venda</h2><span class="sp"></span><button type="button" class="ghost" id="bVenReset">Limpar</button></div>
+      <fieldset><legend>Peça vendida</legend>
+        <div class="g2">
+          <label class="full">Peça<select id="vImp"></select></label>
+          <label class="full" id="wProd" hidden>Nome da peça<input id="vProd" placeholder="Peça sem impressão registrada"></label>
+          <label>Data<input id="vData" type="date" required></label>
+          <label>Quantidade<input id="vQtd" type="number" min="1" step="1" value="1"></label>
+          <label>Preço por peça R$<input id="vUnit" type="number" min="0" step="0.01" required></label>
+          <label>Custo por peça R$<input id="vCusto" type="number" min="0" step="0.01" title="Preenchido a partir da impressão"></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Onde e para quem</legend>
+        <div class="g2">
+          <label>Canal<input id="vCanal" list="canais" placeholder="Shopee, Instagram, direto…"></label>
+          <label>Cliente<input id="vCli" list="clis"></label>
+          <label>Taxa da plataforma %<input id="vTax" type="number" min="0" max="90" step="0.1"></label>
+          <label>Impostos %<input id="vImpo" type="number" min="0" max="90" step="0.1"></label>
+          <label>Frete ou custo seu R$<input id="vFrete" type="number" min="0" step="0.01" value="0"></label>
+          <div class="chk"><input type="checkbox" id="vPago" checked><label for="vPago" style="display:inline">Pagamento recebido</label></div>
+        </div>
+        <datalist id="canais"><option>Venda direta</option><option>Instagram</option><option>WhatsApp</option><option>Shopee</option><option>Mercado Livre</option><option>Elo7</option><option>Feira</option></datalist>
+        <datalist id="clis"></datalist>
+        <label style="margin-top:12px">Observações<textarea id="vObs"></textarea></label>
+      </fieldset>
+      <p class="err" id="venErr"></p>
+      <div class="row"><button class="pri" type="submit" id="bSaveVen">Salvar venda</button></div>
+    </form>
+    <aside class="panel" aria-live="polite">
+      <h3>Resultado desta venda</h3>
+      <div class="brk" id="venBrk" style="margin-top:12px"></div>
+    </aside>
+  </div>
+  <div style="margin-top:48px">
+    <h2>Relatório de vendas</h2>
+    <div class="row" style="margin-top:12px"><label style="flex:0 1 220px">Período<select id="vPer"><option value="m">Este mês</option><option value="pm">Mês passado</option><option value="y">Este ano</option><option value="all">Tudo</option></select></label></div>
+    <div class="kpis" id="venKpis" style="margin-top:16px"></div>
+    <div class="reps">
+      <div><h3>Por mês</h3><div class="meta">Faturamento (preto) e lucro (laranja)</div><div class="bars" id="rMes"></div></div>
+      <div><h3>Por cliente</h3><div class="bars" id="rCli"></div></div>
+      <div><h3>Por canal</h3><div class="bars" id="rCanal"></div></div>
+      <div><h3>Peças mais vendidas</h3><div class="bars" id="rProd"></div></div>
+    </div>
+    <div class="row"><h3>Vendas</h3><span class="sp"></span><label style="flex:0 1 240px">Buscar<input id="qVen" type="search" placeholder="Peça, cliente, canal"></label></div>
+    <div class="scroll" style="margin-top:12px"><table class="stack" id="tVen"><thead><tr><th>Data</th><th>Peça</th><th>Cliente</th><th class="n">Qtd</th><th class="n">Receita</th><th class="n">Lucro</th><th>Situação</th><th></th></tr></thead><tbody></tbody></table></div>
+  </div>
+</div></section>
+
+<!-- CUSTOS -->
+<section class="band" id="v-custos" hidden><div class="wrap">
+  <div class="split">
+    <form id="fCfg">
+      <h2>Tabela de custos</h2>
+      <p class="note">Valores usados para precificar cada impressão. São salvos automaticamente.</p>
+      <fieldset><legend>Energia</legend><div class="g2">
+        <label>Consumo médio da impressora (W)<input id="cW" type="number" min="0" step="1"></label>
+        <label>Tarifa de energia R$/kWh<input id="cKwh" type="number" min="0" step="0.01"></label>
+      </div></fieldset>
+      <fieldset><legend>Máquina</legend><div class="g3">
+        <label>Preço da impressora R$<input id="cImp" type="number" min="0" step="0.01"></label>
+        <label>Vida útil (horas)<input id="cVida" type="number" min="1" step="1"></label>
+        <label>Manutenção R$/hora<input id="cMan" type="number" min="0" step="0.01" title="Bicos, correias, PEI, graxa…"></label>
+      </div></fieldset>
+      <fieldset><legend>Trabalho</legend><div class="g2">
+        <label>Seu valor/hora R$<input id="cMao" type="number" min="0" step="0.01"></label>
+        <label>Preparo padrão (min)<input id="cPrep" type="number" min="0" step="1"></label>
+      </div></fieldset>
+      <fieldset><legend>Perdas, embalagem e venda</legend><div class="g3">
+        <label>Taxa de falhas %<input id="cFal" type="number" min="0" max="100" step="0.1"></label>
+        <label>Embalagem R$/peça<input id="cEmb" type="number" min="0" step="0.01"></label>
+        <label>Taxa da plataforma %<input id="cTax" type="number" min="0" max="90" step="0.1"></label>
+        <label>Impostos %<input id="cImpo" type="number" min="0" max="90" step="0.1"></label>
+        <label>Margem de lucro padrão %<input id="cMarg" type="number" min="0" max="95" step="0.1"></label>
+      </div></fieldset>
+      <fieldset><legend>Estoque</legend><div class="g2">
+        <label>Avisar quando um material ficar abaixo de (g)<input id="cMin" type="number" min="0" step="50"></label>
+      </div></fieldset>
+      <fieldset><legend>Outros custos</legend>
+        <p class="note" style="margin-top:0">Aluguel, internet, software, depreciação de ferramentas… por hora de impressão, por peça ou mensal.</p>
+        <div class="items" id="others"></div>
+        <button type="button" id="bAddOther" style="margin-top:8px">Adicionar custo</button>
+      </fieldset>
+      <p class="note" id="cfgMsg"></p>
+    </form>
+    <aside class="panel">
+      <h3>Como o preço é calculado</h3>
+      <ol style="padding-left:20px;margin:12px 0 0">
+        <li><b>Filamento</b>: gramas × (preço do rolo ÷ peso do rolo).</li>
+        <li><b>Energia</b>: W ÷ 1000 × horas × R$/kWh.</li>
+        <li><b>Máquina</b>: (preço ÷ vida útil + manutenção) × horas.</li>
+        <li><b>Trabalho</b>: minutos de preparo ÷ 60 × valor/hora.</li>
+        <li><b>Outros</b>: por hora × horas, por peça × quantidade, mensal ÷ horas de uso no mês.</li>
+        <li><b>Falhas</b>: soma acima × taxa de falhas.</li>
+        <li><b>Preço</b>: custo ÷ (1 − taxa − impostos − margem). A margem é sobre o preço de venda.</li>
+        <li><b>Lucro da venda</b>: receita − taxa − impostos − frete − custo das peças.</li>
+      </ol>
+      <fieldset><legend>Backup</legend>
+        <p class="note" style="margin-top:0">Exporte tudo para guardar uma cópia. As fotos ficam guardadas no app.</p>
+        <div class="row">
+          <button type="button" id="bExport">Baixar backup (.json)</button>
+          <button type="button" id="bCsv">Baixar vendas (.csv)</button>
+          <label class="btn" for="iImport">Importar backup</label><input type="file" id="iImport" accept="application/json,.json" hidden>
+        </div>
+        <p class="note" id="bkMsg"></p>
+      </fieldset>
+    </aside>
+  </div>
+</div></section>
+</main>
+
+<!-- FILAMENT DIALOG -->
+<div class="ov" id="ovFil" role="dialog" aria-modal="true" aria-labelledby="filTitle">
+  <form class="dlg" id="fFil" autocomplete="off">
+    <div class="row"><h2 id="filTitle">Cadastrar rolo</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <fieldset><legend>Identificação</legend><div class="g3">
+      <label>Código (4 dígitos)<input id="fCode" required inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="0001"></label>
+      <label>Material<input id="fMat" list="matsL" placeholder="PLA"></label>
+      <label>Nome da cor<input id="fCor" required placeholder="Preto fosco"></label>
+    </div>
+    <datalist id="matsL"><option>PLA</option><option>PLA+</option><option>PLA Silk</option><option>PLA Matte</option><option>PETG</option><option>ABS</option><option>ASA</option><option>TPU</option><option>Nylon</option><option>PC</option><option>PLA-CF</option><option>PETG-CF</option></datalist>
+    <label style="margin-top:12px">Cor</label>
+    <div class="row" style="margin-top:6px"><input type="color" id="fHex" value="#222222" aria-label="Escolher cor"><input id="fHexT" style="width:120px;flex:none" maxlength="7" aria-label="Código hexadecimal da cor"><div class="pal" id="pal"></div></div>
+    </fieldset>
+    <fieldset><legend>Compra</legend><div class="g3">
+      <label>Peso do rolo (g)<input id="fPeso" type="number" min="1" step="1" required value="1000"></label>
+      <label>Já usado antes de cadastrar (g)<input id="fUsado" type="number" min="0" step="1" value="0"></label>
+      <label>Preço pago R$<input id="fPreco" type="number" min="0" step="0.01" required></label>
+      <label>Marca<input id="fMarca" list="marcas"></label>
+      <label>Fornecedor<input id="fForn" list="forns"></label>
+      <label>Data de chegada<input id="fData" type="date"></label>
+    </div><datalist id="marcas"></datalist><datalist id="forns"></datalist></fieldset>
+    <fieldset><legend>Dados técnicos</legend><div class="g4">
+      <label>Vazão volumétrica (mm³/s)<input id="fVaz" type="number" min="0" step="0.1"></label>
+      <label>Razão de fluxo<input id="fFlu" type="number" min="0" step="0.001" placeholder="0,98"></label>
+      <label>Temp. bico ideal (°C)<input id="fTb" type="number" min="0" step="1"></label>
+      <label>Temp. mesa (°C)<input id="fTm" type="number" min="0" step="1"></label>
+      <label>Pressure advance<input id="fPa" type="number" min="0" step="0.001"></label>
+      <label>Diâmetro (mm)<input id="fDia" type="number" min="0" step="0.01" value="1.75"></label>
+      <label>Ventilação %<input id="fFan" type="number" min="0" max="100" step="1"></label>
+      <label>Secagem (°C / h)<input id="fSec" placeholder="50 / 6"></label>
+    </div>
+    <label style="margin-top:12px">Observações<textarea id="fObs"></textarea></label></fieldset>
+    <div id="filUse" style="margin-top:16px"></div>
+    <p class="err" id="filErr"></p>
+    <div class="row"><button class="pri" type="submit">Salvar rolo</button><button type="button" class="ghost" data-close>Cancelar</button><span class="sp"></span><button type="button" class="dan" id="bDelFil" hidden>Excluir rolo</button></div>
+  </form>
+</div>
+
+<!-- PIECE DIALOG -->
+<div class="ov" id="ovPc" role="dialog" aria-modal="true" aria-labelledby="pcTitle">
+  <div class="dlg">
+    <div class="row"><h2 id="pcTitle"></h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <div id="pcBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"><span id="toastT"></span><button type="button" id="toastU" hidden>Desfazer</button></div>
+
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)?n:0};
+const brl=v=>(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const gr=v=>Math.round(v||0).toLocaleString('pt-BR')+' g';
+const kg=v=>v>=1000?(v/1000).toLocaleString('pt-BR',{maximumFractionDigits:2})+' kg':gr(v);
+const pct=v=>(v||0).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>ymd(new Date());
+const fdate=s=>{if(!s)return'';const[y,m,d]=String(s).split('-');return d+'/'+m+'/'+y};
+const hm=min=>{min=Math.round(min||0);const h=Math.floor(min/60),m=min%60;return h?h+'h'+(m?String(m).padStart(2,'0'):''):m+'min'};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'');
+const blob=id=>id&&/^[\w.:@+~-]+$/.test(id)?'/_blob/'+id:'';
+const MN=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+
+const PAL=[['Preto','#1b1b1b'],['Branco','#f4f4f2'],['Cinza','#8a8d91'],['Prata','#c0c4c8'],['Vermelho','#d71920'],['Laranja','#ff6a13'],['Amarelo','#ffd100'],['Verde','#00a650'],['Verde-oliva','#6b7a3a'],['Azul','#0057b8'],['Azul-claro','#5bc2e7'],['Azul-marinho','#1f2a56'],['Roxo','#6d3fa0'],['Rosa','#f49ac1'],['Magenta','#d0127a'],['Marrom','#6b4226'],['Bege','#d9c3a0'],['Dourado','#c9a227'],['Cobre','#b56a3b'],['Natural','#e9e4d4'],['Transparente','#dfe9ec'],['Madeira','#a47449']];
+const DEF={w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,impo:6,marg:40,minMat:500,outros:[]};
+
+let S={fil:[],imp:[],ven:[],cfg:{...DEF}};
+let store=null, assets=null, sample=null, downloads=null;
+
+/* ---------- storage ---------- */
+const LS='filcontrol.v1';
+function lsSave(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
+function lsLoad(){try{const v=JSON.parse(localStorage.getItem(LS)||'null');if(v){S.fil=v.fil||[];S.imp=v.imp||[];S.ven=v.ven||[];S.cfg={...DEF,...(v.cfg||{})}}}catch(e){}}
+const local={
+  async put(k,o){const a=S[k],i=a.findIndex(x=>x.id===o.id);i<0?a.push(o):a[i]=o;lsSave();renderAll()},
+  async del(k,id){S[k]=S[k].filter(x=>x.id!==id);lsSave();renderAll()},
+  async cfg(c){S.cfg=c;lsSave();renderAll()}
+};
+function dbStore(db){
+  const col={fil:db.collection('fil'),imp:db.collection('imp'),ven:db.collection('ven')},cfgDoc=db.doc('cfg/main');
+  return{
+    async put(k,o){await col[k].doc(o.id).set(JSON.parse(JSON.stringify(o)))},
+    async del(k,id){await col[k].doc(id).delete()},
+    async cfg(c){await cfgDoc.set(JSON.parse(JSON.stringify(c)))},
+    listen(){
+      const t=setTimeout(()=>setMode('Os dados ainda não carregaram. Verifique a conexão.'),10000);
+      const done=()=>{clearTimeout(t);setMode('Salvo na sua conta Claude')};
+      for(const k of Object.keys(col))col[k].onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache)done();renderAll()},e=>{clearTimeout(t);setMode('Erro ao ler dados: '+e.code)});
+      cfgDoc.onSnapshot(s=>{if(s.exists){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
+    }
+  };
+}
+function setMode(t){$('#mode').textContent=t}
+
+/* ---------- derived ---------- */
+const filById=id=>S.fil.find(f=>f.id===id);
+const impById=id=>S.imp.find(p=>p.id===id);
+function usedOf(fid,skip){let g=0;for(const p of S.imp){if(p.id===skip)continue;for(const it of p.itens||[])if(it.fid===fid)g+=num(it.g)}return g}
+function restOf(f,skip){return Math.max(0,num(f.peso)-num(f.usado)-usedOf(f.id,skip))}
+function precoG(f){return num(f.peso)?num(f.preco)/num(f.peso):0}
+function soldOf(impId,skipVen){let q=0;for(const v of S.ven)if(v.impId===impId&&v.id!==skipVen)q+=num(v.qtd);return q}
+function availOf(p,skipVen){return p.sit==='falha'?0:Math.max(0,(num(p.qtd)||1)-soldOf(p.id,skipVen))}
+function monthlyHours(){const lim=Date.now()-90*864e5;let m=0;for(const p of S.imp){if(Date.parse(p.data+'T12:00')>=lim)m+=num(p.min)}const h=m/60/3;return h>=10?h:120}
+
+function calc(p,cfg){
+  cfg=cfg||S.cfg;
+  const h=num(p.min)/60,q=Math.max(1,num(p.qtd)||1);
+  let fil=0;for(const it of p.itens||[]){const f=filById(it.fid);if(f)fil+=num(it.g)*precoG(f)}
+  const ene=num(cfg.w)/1000*h*num(cfg.kwh);
+  const maq=(num(cfg.vida)?num(cfg.imp)/num(cfg.vida):0)*h+num(cfg.man)*h;
+  const mao=num(p.prep)/60*num(cfg.mao);
+  const mh=monthlyHours();let out=0;
+  for(const o of cfg.outros||[]){const v=num(o.v);out+=o.t==='hora'?v*h:o.t==='peca'?v*q:(mh?v/mh*h:0)}
+  const emb=num(cfg.emb)*q,ext=num(p.extra);
+  const sub=fil+ene+maq+mao+out+emb+ext,falha=sub*num(cfg.fal)/100,custo=sub+falha;
+  const marg=p.marg===''||p.marg==null?num(cfg.marg):num(p.marg);
+  const div=1-(num(cfg.tax)+num(cfg.impo)+marg)/100;
+  const sug=div>0.05?custo/div:custo*(1+marg/100);
+  const preco=num(p.real)>0?num(p.real):sug;
+  const taxas=preco*(num(cfg.tax)+num(cfg.impo))/100,lucro=preco-custo-taxas;
+  return{fil,ene,maq,mao,out,emb,ext,falha,custo,sug,preco,taxas,lucro,marg,q,unitCusto:custo/q,unitPreco:preco/q};
+}
+const C=p=>p.calc||calc(p);
+function vcalc(v){
+  const rec=num(v.qtd)*num(v.unit),tx=rec*num(v.tax)/100,im=rec*num(v.impo)/100,cu=num(v.qtd)*num(v.custoUnit),fr=num(v.frete);
+  return{rec,tx,im,cu,fr,lucro:rec-tx-im-cu-fr};
+}
+
+/* ---------- header ---------- */
+function renderKpis(){
+  let rest=0,val=0;for(const f of S.fil){const r=restOf(f);rest+=r;val+=r*precoG(f)}
+  const ym=today().slice(0,7);let fat=0,luc=0,n=0;
+  for(const v of S.ven){if((v.data||'').slice(0,7)!==ym)continue;const c=vcalc(v);fat+=c.rec;luc+=c.lucro;n+=num(v.qtd)}
+  let fal=0;for(const p of S.imp)if(p.sit==='falha'&&(p.data||'').slice(0,7)===ym)fal+=C(p).custo;
+  const K=[[kg(rest),'em estoque, '+S.fil.length+' rolos'],[brl(val),'valor do filamento em estoque'],[brl(fat),n+' peças vendidas este mês'],[brl(luc-fal),'lucro este mês'+(fal?' (já descontadas falhas)':''),1]];
+  $('#kpis').innerHTML=K.map(k=>`<div class="kpi${k[2]?' hot':''}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
+}
+
+/* ---------- estoque ---------- */
+function renderMats(){
+  const M={};for(const f of S.fil){const m=(f.mat||'Sem material').trim();M[m]=(M[m]||0)+restOf(f)}
+  const min=num(S.cfg.minMat),ks=Object.keys(M).sort((a,b)=>M[b]-M[a]);
+  $('#mats').innerHTML=ks.map(k=>`<span class="mat${min&&M[k]<min?' low':''}">${esc(k)} <b>${esc(kg(M[k]))}</b>${min&&M[k]<min?' · repor':''}</span>`).join('');
+}
+function spoolSvg(hex,fr){
+  const r0=26,r1=26+Math.max(2,fr*52);
+  return `<svg viewBox="0 0 170 170" aria-hidden="true"><circle cx="85" cy="85" r="82" fill="var(--soft)" stroke="var(--line)" stroke-width="2"/><circle cx="85" cy="85" r="${r1}" fill="${hex}"/><circle cx="85" cy="85" r="${r1}" fill="none" stroke="rgb(0 0 0/.18)" stroke-width="1.5"/>${[.35,.6,.85].map(k=>`<circle cx="85" cy="85" r="${r0+(r1-r0)*k}" fill="none" stroke="rgb(255 255 255/.18)"/>`).join('')}<circle cx="85" cy="85" r="${r0}" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/><circle cx="85" cy="85" r="9" fill="var(--soft)" stroke="var(--line)"/><path d="M40 50 A55 55 0 0 1 75 32" stroke="rgb(255 255 255/.35)" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+}
+function renderSpools(){
+  renderMats();
+  const q=$('#q').value.trim().toLowerCase(),sh=$('#fShow').value;
+  const L=[...S.fil].sort((a,b)=>String(a.code).localeCompare(String(b.code))).filter(f=>{
+    const r=restOf(f),fr=num(f.peso)?r/num(f.peso):0;
+    if(sh==='ok'&&r<=0)return false;if(sh==='low'&&!(r>0&&fr<=.15))return false;if(sh==='end'&&r>0)return false;
+    return !q||[f.code,f.cor,f.mat,f.marca,f.forn].join(' ').toLowerCase().includes(q)});
+  if(!S.fil.length){$('#spools').innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhum rolo cadastrado</h3><p>Cadastre seu primeiro rolo com código, cor, peso e preço. Depois, cada impressão desconta os gramas dele.</p><button class="pri" type="button" data-new>Cadastrar rolo</button></div>`;return}
+  if(!L.length){$('#spools').innerHTML=`<div class="empty" style="grid-column:1/-1">Nenhum rolo com esse filtro.</div>`;return}
+  $('#spools').innerHTML=L.map(f=>{const r=restOf(f),fr=num(f.peso)?Math.min(1,r/num(f.peso)):0,low=r>0&&fr<=.15,hex=hexOk(f.hex)?f.hex:'#888888';
+    return `<button type="button" class="spool${low?' low':''}" data-fil="${esc(f.id)}">${spoolSvg(hex,fr)}<div class="code">${esc(f.code)}</div><div><b>${esc(f.cor)}</b> <span class="meta">${esc(f.mat||'')}</span></div><div class="bar${low?' low':''}"><i style="width:${(fr*100).toFixed(1)}%"></i></div><div class="row" style="justify-content:space-between"><b>${gr(r)}</b><span class="meta">de ${gr(f.peso)}</span></div><div class="meta">${esc([f.marca,brl(r*precoG(f))].filter(Boolean).join(' · '))}</div></button>`}).join('');
+}
+
+/* filament dialog */
+let editFil=null;
+function setHex(h){if(!hexOk(h))return;$('#fHex').value=h;$('#fHexT').value=h;$$('#pal button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.hex.toLowerCase()===h.toLowerCase()))}
+$('#pal').innerHTML=PAL.map(([n,h])=>`<button type="button" data-hex="${h}" data-nm="${n}" title="${n}" aria-label="${n}" aria-pressed="false" style="background:${h}"></button>`).join('');
+$('#pal').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;setHex(b.dataset.hex);if(!$('#fCor').value.trim())$('#fCor').value=b.dataset.nm});
+$('#fHex').addEventListener('input',e=>setHex(e.target.value));
+$('#fHexT').addEventListener('input',e=>{let v=e.target.value.trim();if(v&&v[0]!=='#')v='#'+v;if(hexOk(v)){$('#fHex').value=v;$$('#pal button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.hex.toLowerCase()===v.toLowerCase()))}});
+const FF={code:'fCode',mat:'fMat',cor:'fCor',peso:'fPeso',usado:'fUsado',preco:'fPreco',marca:'fMarca',forn:'fForn',data:'fData',vaz:'fVaz',flu:'fFlu',tb:'fTb',tm:'fTm',pa:'fPa',dia:'fDia',fan:'fFan',sec:'fSec',obs:'fObs'};
+function nextCode(){let m=0;for(const f of S.fil){const n=parseInt(f.code,10);if(n>m)m=n}return String(Math.min(9999,m+1)).padStart(4,'0')}
+const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
+function openFil(id){
+  editFil=id?filById(id):null;const f=editFil||{code:nextCode(),peso:1000,usado:0,dia:1.75,data:today(),hex:'#1b1b1b'};
+  for(const[k,el]of Object.entries(FF))$('#'+el).value=f[k]??'';
+  setHex(hexOk(f.hex)?f.hex:'#1b1b1b');
+  $('#filTitle').textContent=editFil?'Rolo '+f.code:'Cadastrar rolo';
+  $('#bDelFil').hidden=!editFil;$('#filErr').textContent='';
+  $('#marcas').innerHTML=opts(S.fil.map(x=>x.marca));$('#forns').innerHTML=opts(S.fil.map(x=>x.forn));
+  if(editFil){const uses=S.imp.filter(p=>(p.itens||[]).some(i=>i.fid===f.id)).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+    $('#filUse').innerHTML=`<fieldset style="margin:0"><legend>Uso</legend><p style="margin:0 0 8px"><b>${gr(restOf(f))}</b> restantes · ${gr(usedOf(f.id))} em ${uses.length} impressões · ${brl(precoG(f)*1000)}/kg</p>${uses.slice(0,8).map(p=>`<div class="meta">${fdate(p.data)} · ${esc(p.nome)} · ${gr((p.itens||[]).filter(i=>i.fid===f.id).reduce((s,i)=>s+num(i.g),0))}</div>`).join('')}</fieldset>`}
+  else $('#filUse').innerHTML='';
+  $('#ovFil').classList.add('on');$('#fCode').focus();
+}
+for(const ov of $$('.ov'))ov.addEventListener('click',e=>{if(e.target===ov||e.target.closest('[data-close]'))ov.classList.remove('on')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$$('.ov').forEach(o=>o.classList.remove('on'))});
+$('#fFil').addEventListener('submit',async e=>{
+  e.preventDefault();const o={...(editFil||{}),id:editFil?.id||uid()};
+  for(const[k,el]of Object.entries(FF))o[k]=$('#'+el).value.trim();
+  o.hex=$('#fHex').value;o.criado=editFil?.criado||Date.now();
+  for(const k of['peso','usado','preco','vaz','flu','tb','tm','pa','dia','fan'])o[k]=o[k]===''?'':num(o[k]);
+  if(!/^\d{4}$/.test(o.code))return $('#filErr').textContent='O código precisa ter exatamente 4 dígitos.';
+  if(S.fil.some(f=>f.code===o.code&&f.id!==o.id))return $('#filErr').textContent='Já existe um rolo com o código '+o.code+'.';
+  if(!(o.peso>0))return $('#filErr').textContent='Informe o peso do rolo em gramas.';
+  try{await store.put('fil',o);$('#ovFil').classList.remove('on');toast('Rolo '+o.code+' salvo')}catch(err){$('#filErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+});
+$('#bDelFil').addEventListener('click',async()=>{
+  const f=editFil,b=$('#bDelFil');if(!f)return;const n=S.imp.filter(p=>(p.itens||[]).some(i=>i.fid===f.id)).length;
+  if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: usado em '+n+' impressões';return}
+  b.dataset.sure='';b.textContent='Excluir rolo';
+  await store.del('fil',f.id);$('#ovFil').classList.remove('on');toast('Rolo '+f.code+' excluído',()=>store.put('fil',f));
+});
+$('#bNewFil').addEventListener('click',()=>openFil());
+$('#spools').addEventListener('click',e=>{const b=e.target.closest('[data-fil]');if(b)openFil(b.dataset.fil);if(e.target.closest('[data-new]'))openFil()});
+$('#q').addEventListener('input',renderSpools);$('#fShow').addEventListener('change',renderSpools);
+
+/* ---------- photos ---------- */
+async function shrink(file,max=1600){
+  try{const bmp=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.85))}catch(e){return file}
+}
+async function upload(file,msgEl){
+  if(!assets){msgEl.textContent='Fotos só podem ser guardadas quando o app está aberto no Claude.';return ''}
+  msgEl.textContent='Enviando foto…';
+  try{const r=await assets.upload(await shrink(file));msgEl.textContent='Foto guardada.';return r.id}
+  catch(e){msgEl.textContent=e?.code==='unsupported_type'?String(e.message||'Tipo de arquivo não aceito.'):'Não foi possível guardar a foto.';return ''}
+}
+let fotoTela='',fotoProd='';
+function showPv(img,id,localUrl){const u=localUrl||blob(id);img.hidden=!u;if(u)img.src=u}
+
+/* ---------- impressões ---------- */
+let editImp=null;
+function filOptions(sel){
+  const L=[...S.fil].sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+  return `<option value="">Escolha o rolo…</option>`+L.map(f=>`<option value="${esc(f.id)}"${f.id===sel?' selected':''}>${esc(f.code)} · ${esc(f.cor)} ${esc(f.mat||'')} (${gr(restOf(f,editImp?.id))})</option>`).join('');
+}
+function addItem(fid='',g=''){
+  const d=document.createElement('div');d.className='item';
+  d.innerHTML=`<label>Rolo<select class="iFid">${filOptions(fid)}</select></label><label>Gramas<input class="iG" type="number" min="0" step="0.1" value="${esc(g)}"></label><button type="button" class="ghost iDel" aria-label="Remover rolo">✕</button>`;
+  $('#items').append(d);
+}
+function refreshItemOptions(){for(const s of $$('.iFid')){if(document.activeElement===s)continue;const v=s.value;s.innerHTML=filOptions(v)}}
+function readImp(){
+  return{...(editImp||{}),id:editImp?.id||uid(),nome:$('#iNome').value.trim(),data:$('#iData').value,cli:$('#iCli').value.trim(),qtd:Math.max(1,num($('#iQtd').value)||1),sit:$('#iSit').value,
+    min:num($('#iH').value)*60+num($('#iM').value),prep:num($('#iPrep').value),
+    itens:$$('#items .item').map(r=>({fid:r.querySelector('.iFid').value,g:num(r.querySelector('.iG').value)})).filter(i=>i.fid||i.g),
+    extra:num($('#iExtra').value),marg:$('#iMarg').value.trim()===''?'':num($('#iMarg').value),real:$('#iReal').value.trim()===''?'':num($('#iReal').value),obs:$('#iObs').value.trim(),
+    fotoTela,fotoProd,criado:editImp?.criado||Date.now()};
+}
+function resetImp(p){
+  editImp=p||null;p=p||{data:today(),qtd:1,sit:'ok',min:0,prep:S.cfg.prep??10,itens:[],extra:0,marg:'',real:''};
+  $('#iNome').value=p.nome||'';$('#iData').value=p.data||today();$('#iCli').value=p.cli||'';$('#iQtd').value=p.qtd||1;$('#iSit').value=p.sit||'ok';
+  $('#iH').value=Math.floor(num(p.min)/60);$('#iM').value=Math.round(num(p.min)%60);$('#iPrep').value=p.prep??0;
+  $('#iExtra').value=p.extra||0;$('#iMarg').value=p.marg??'';$('#iReal').value=p.real??'';$('#iObs').value=p.obs||'';
+  $('#items').innerHTML='';(p.itens?.length?p.itens:[{fid:'',g:''}]).forEach(i=>addItem(i.fid,i.g||''));
+  fotoTela=p.fotoTela||'';fotoProd=p.fotoProd||'';showPv($('#pvTela'),fotoTela);showPv($('#pvProd'),fotoProd);
+  $('#msgTela').textContent='Tempo e gramas são lidos e preenchidos sozinhos.';$('#msgProd').textContent='Aparece na galeria de peças.';
+  $('#impTitle').textContent=editImp?'Editar impressão':'Nova impressão';
+  $('#bSaveImp').textContent=editImp?'Salvar alterações':'Salvar impressão e baixar do estoque';
+  $('#impErr').textContent='';renderPrice();
+}
+function renderPrice(){
+  const p=readImp(),c=calc(p),h=num(p.min)/60;
+  const R=[['Filamento',c.fil,p.itens.reduce((s,i)=>s+i.g,0).toLocaleString('pt-BR')+' g'],['Energia',c.ene,h.toLocaleString('pt-BR',{maximumFractionDigits:1})+' h'],['Máquina e manutenção',c.maq],['Trabalho',c.mao,p.prep+' min'],['Outros custos',c.out],['Embalagem',c.emb],['Extras',c.ext],['Reserva para falhas',c.falha,pct(S.cfg.fal)]];
+  const mx=Math.max(...R.map(r=>r[1]),0.01);
+  $('#brk').innerHTML=R.map(r=>`<div><span>${r[0]}${r[2]?` <span class="meta">${esc(r[2])}</span>`:''}</span><b>${brl(r[1])}</b><span class="b"><i style="width:${(r[1]/mx*100).toFixed(1)}%"></i></span></div>`).join('');
+  const warn=p.itens.filter(i=>i.fid).map(i=>{const f=filById(i.fid);return f&&i.g>restOf(f,editImp?.id)+0.01?`O rolo ${f.code} só tem ${gr(restOf(f,editImp?.id))}.`:''}).filter(Boolean);
+  $('#priceBox').innerHTML=(p.sit==='falha'
+    ?`<div class="meta">Custo da falha</div><div class="big">${brl(c.custo)}</div><div class="neg">Prejuízo de ${brl(c.custo)}</div>`
+    :`<div class="row" style="justify-content:space-between"><span>Custo total</span><b>${brl(c.custo)}</b></div>
+     ${c.q>1?`<div class="row" style="justify-content:space-between"><span>Custo por peça</span><b>${brl(c.unitCusto)}</b></div>`:''}
+     <div class="meta" style="margin-top:6px">Preço sugerido (margem ${pct(c.marg)})</div><div class="big">${brl(c.sug)}</div>
+     ${c.q>1?`<div class="meta">${brl(c.sug/c.q)} por peça · ${c.q} peças</div>`:''}
+     ${num(p.real)>0?`<div class="row" style="justify-content:space-between"><span>Preço combinado</span><b>${brl(c.preco)}</b></div>`:''}
+     <div class="row" style="justify-content:space-between"><span>Taxas e impostos</span><b>${brl(c.taxas)}</b></div>
+     <div class="row" style="justify-content:space-between"><span>Lucro previsto</span><b class="${c.lucro>=0?'pos':'neg'}">${brl(c.lucro)} (${pct(c.preco?c.lucro/c.preco*100:0)})</b></div>`)
+    +warn.map(w=>`<div class="err">${esc(w)}</div>`).join('');
+}
+$('#fImp').addEventListener('input',renderPrice);$('#fImp').addEventListener('change',renderPrice);
+$('#items').addEventListener('click',e=>{if(e.target.closest('.iDel')){e.target.closest('.item').remove();if(!$$('#items .item').length)addItem();renderPrice()}});
+$('#bAddItem').addEventListener('click',()=>{addItem();renderPrice()});
+$('#bImpReset').addEventListener('click',()=>resetImp());
+$('#fImp').addEventListener('submit',async e=>{
+  e.preventDefault();const p=readImp();
+  if(!p.nome)return $('#impErr').textContent='Dê um nome à peça.';
+  if(!p.itens.length||p.itens.some(i=>!i.fid||!(i.g>0)))return $('#impErr').textContent='Escolha o rolo e informe os gramas de cada filamento.';
+  p.calc=calc(p);
+  const was=!!editImp;
+  try{await store.put('imp',p);resetImp();toast(was?'Impressão atualizada':'Impressão salva e estoque atualizado')}catch(err){$('#impErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+});
+$('#iProd').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const u=URL.createObjectURL(f);showPv($('#pvProd'),'',u);const id=await upload(f,$('#msgProd'));if(id)fotoProd=id});
+$('#iTela').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  showPv($('#pvTela'),'',URL.createObjectURL(file));const msg=$('#msgTela');
+  const small=await shrink(file);
+  const up=assets?assets.upload(small).then(r=>{fotoTela=r.id}).catch(()=>{}):Promise.resolve();
+  if(!sample){msg.textContent='A leitura automática não está disponível aqui. Preencha tempo e gramas abaixo.';await up;return}
+  msg.textContent='Lendo a foto…';
+  try{
+    const lim=await sample.limits?.();if(lim&&!lim.images){msg.textContent='A leitura de imagens não está disponível. Preencha manualmente.';return}
+    const out=await sample.json(`Você recebe a foto ou captura de tela de um fatiador de impressão 3D (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura etc.) ou da tela de uma impressora 3D, mostrando o resumo de uma impressão.
+Extraia: tempo total de impressão em minutos; filamento total em gramas; e, se aparecer, a lista de filamentos com gramas e cor de cada um; e o nome do arquivo/peça se aparecer.
+Responda somente com JSON no formato {"tempo_min": number|null, "gramas_total": number|null, "filamentos": [{"cor": string, "gramas": number}], "nome": string|null}.
+Use ponto como separador decimal. Se um valor não estiver legível, use null.`,{images:[small],modelTier:'default'});
+    const t=num(out?.tempo_min),g=num(out?.gramas_total),fl=Array.isArray(out?.filamentos)?out.filamentos.filter(x=>num(x?.gramas)>0):[];
+    if(t){$('#iH').value=Math.floor(t/60);$('#iM').value=Math.round(t%60)}
+    if(out?.nome&&!$('#iNome').value.trim())$('#iNome').value=String(out.nome).slice(0,80);
+    if(fl.length>1){while($$('#items .item').length<fl.length)addItem();fl.forEach((x,i)=>{$$('#items .item')[i].querySelector('.iG').value=num(x.gramas)})}
+    else if(g||fl.length){$$('#items .item')[0].querySelector('.iG').value=g||num(fl[0].gramas)}
+    const cores=fl.map(x=>String(x.cor||'')).filter(Boolean);
+    msg.textContent=(t||g||fl.length)?`Lido: ${t?hm(t):'tempo não encontrado'} · ${g?g.toLocaleString('pt-BR')+' g':fl.length?fl.map(x=>num(x.gramas)+' g').join(' + '):'gramas não encontrados'}${cores.length?' · cores: '+cores.join(', '):''}. Confira e escolha o rolo.`:'Não encontrei tempo nem gramas na foto. Preencha manualmente.';
+    renderPrice();
+  }catch(err){msg.textContent=err?.code==='not_granted'?'Leitura de foto não autorizada. Preencha manualmente.':err?.code==='rate_limited'?'Muitas leituras seguidas. Tente de novo em instantes.':'Não consegui ler a foto. Preencha manualmente.'}
+  await up;
+});
+function renderImps(){
+  const q=$('#qImp').value.trim().toLowerCase();
+  const L=[...S.imp].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0)).filter(p=>!q||[p.nome,p.cli,...(p.itens||[]).map(i=>filById(i.fid)?.code)].join(' ').toLowerCase().includes(q));
+  $('#tImp tbody').innerHTML=L.length?L.map(p=>{const c=C(p);
+    const fl=(p.itens||[]).map(i=>{const f=filById(i.fid);return `<div><span class="dot" style="background:${f&&hexOk(f.hex)?f.hex:'#999'}"></span>${esc(f?f.code:'?')} · ${gr(i.g)}</div>`}).join('');
+    return `<tr><td>${fdate(p.data)}</td><td><b>${esc(p.nome)}</b>${num(p.qtd)>1?` <span class="meta">×${esc(p.qtd)}</span>`:''}${p.cli?`<div class="meta">${esc(p.cli)}</div>`:''}${p.sit==='falha'?'<div class="neg">Falhou</div>':''}</td><td>${fl}</td><td class="n">${hm(p.min)}</td><td class="n">${brl(c.custo)}</td><td class="n">${p.sit==='falha'?'—':brl(c.sug)}</td><td class="n">${p.sit==='falha'?'—':soldOf(p.id)+' de '+(num(p.qtd)||1)}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-edit="${esc(p.id)}">Editar</button><button type="button" class="ghost" data-del="${esc(p.id)}">Excluir</button></div></td></tr>`}).join('')
+    :`<tr><td colspan="8" class="meta">${S.imp.length?'Nenhuma impressão com essa busca.':'Nenhuma impressão registrada ainda. Use o formulário acima.'}</td></tr>`;
+}
+$('#qImp').addEventListener('input',renderImps);
+function editImpById(id){const p=impById(id);if(!p)return;location.hash='impressoes';resetImp(p);setTimeout(()=>$('#fImp').scrollIntoView({behavior:'smooth'}),50)}
+async function delImp(id){const p=impById(id);if(!p)return;await store.del('imp',p.id);if(editImp?.id===p.id)resetImp();toast('Impressão excluída, filamento devolvido ao estoque',()=>store.put('imp',p))}
+$('#tImp').addEventListener('click',e=>{const ed=e.target.closest('[data-edit]'),dl=e.target.closest('[data-del]');if(ed)editImpById(ed.dataset.edit);if(dl)delImp(dl.dataset.del)});
+
+/* ---------- peças (galeria) ---------- */
+function thumbHtml(p){
+  const u=blob(p.fotoProd);if(u)return `<img src="${esc(u)}" alt="${esc(p.nome)}" loading="lazy">`;
+  const cs=(p.itens||[]).map(i=>filById(i.fid)).filter(Boolean).map(f=>hexOk(f.hex)?f.hex:'#999');
+  return `<svg viewBox="0 0 120 90" width="60%" aria-hidden="true">${(cs.length?cs:['#999']).slice(0,4).map((c,i,a)=>`<path d="M${30+i*8} ${70-i*6} l30 -14 l30 14 l-30 14z" fill="${c}" stroke="rgb(0 0 0/.25)"/>`).join('')}</svg>`;
+}
+function renderGal(){
+  const q=$('#qGal').value.trim().toLowerCase(),f=$('#fGal').value;
+  const L=[...S.imp].sort((a,b)=>(b.data||'').localeCompare(a.data||'')).filter(p=>{const av=availOf(p);
+    if(f==='stock'&&!av)return false;if(f==='sold'&&(av||p.sit==='falha'))return false;if(f==='falha'&&p.sit!=='falha')return false;
+    return !q||[p.nome,p.cli].join(' ').toLowerCase().includes(q)});
+  if(!S.imp.length){$('#gal').innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma peça ainda</h3><p>Cada impressão registrada aparece aqui, com a foto da peça, a foto da tela, o custo e o lucro.</p></div>`;return}
+  $('#gal').innerHTML=L.length?L.map(p=>{const c=C(p),av=availOf(p),tot=num(p.qtd)||1;
+    return `<button type="button" class="card" data-pc="${esc(p.id)}"><div class="thumb">${thumbHtml(p)}<span class="stk${av?'':' z'}">${p.sit==='falha'?'Falhou':av?av+' de '+tot+' à venda':'Esgotada'}</span></div><div class="cb"><b>${esc(p.nome)}</b><span class="meta">${fdate(p.data)}${p.cli?' · '+esc(p.cli):''} · ${hm(p.min)} · ${gr((p.itens||[]).reduce((s,i)=>s+num(i.g),0))}</span><div class="row"><span>Custo/peça <b>${brl(c.unitCusto)}</b></span>${p.sit==='falha'?'':`<span>Preço <b>${brl(c.unitPreco)}</b></span>`}</div></div></button>`}).join('')
+    :`<div class="empty" style="grid-column:1/-1">Nenhuma peça com esse filtro.</div>`;
+}
+$('#qGal').addEventListener('input',renderGal);$('#fGal').addEventListener('change',renderGal);
+$('#gal').addEventListener('click',e=>{const b=e.target.closest('[data-pc]');if(b)openPc(b.dataset.pc)});
+function openPc(id){
+  const p=impById(id);if(!p)return;const c=C(p),vs=S.ven.filter(v=>v.impId===p.id);
+  let rec=0,luc=0;for(const v of vs){const k=vcalc(v);rec+=k.rec;luc+=k.lucro}
+  $('#pcTitle').textContent=p.nome;
+  const ph=(id,t)=>blob(id)?`<figure style="margin:0"><img src="${esc(blob(id))}" alt="${t}" style="border-radius:10px;width:100%;max-height:340px;object-fit:contain;background:var(--soft)"><figcaption class="meta">${t}</figcaption></figure>`:`<div class="empty">${t}: sem foto</div>`;
+  const R=[['Filamento',c.fil],['Energia',c.ene],['Máquina e manutenção',c.maq],['Trabalho',c.mao],['Outros',c.out],['Embalagem',c.emb],['Extras',c.ext],['Falhas',c.falha]];
+  $('#pcBody').innerHTML=`<div class="photos">${ph(p.fotoProd,'Foto da peça')}${ph(p.fotoTela,'Tela de tempo e filamento')}</div>
+  <div class="g2" style="margin-top:18px">
+    <div><fieldset style="margin:0"><legend>Impressão</legend>
+      <div class="meta">${fdate(p.data)}${p.cli?' · '+esc(p.cli):''}</div>
+      <p style="margin:6px 0">${hm(p.min)} de impressão · ${esc(p.prep||0)} min de preparo · ${esc(num(p.qtd)||1)} peça(s)</p>
+      ${(p.itens||[]).map(i=>{const f=filById(i.fid);return `<div><span class="dot" style="background:${f&&hexOk(f.hex)?f.hex:'#999'}"></span>${esc(f?f.code+' '+f.cor+' '+(f.mat||''):'Rolo excluído')} · ${gr(i.g)}</div>`}).join('')}
+      ${p.obs?`<p class="meta">${esc(p.obs)}</p>`:''}
+    </fieldset></div>
+    <div><fieldset style="margin:0"><legend>Custos</legend><div class="brk">${R.filter(r=>r[1]>0.004).map(r=>`<div><span>${r[0]}</span><b>${brl(r[1])}</b></div>`).join('')}</div>
+      <div class="price"><div class="row" style="justify-content:space-between"><span>Custo total</span><b>${brl(c.custo)}</b></div>
+      ${p.sit==='falha'?'<div class="neg">Impressão falhou</div>':`<div class="row" style="justify-content:space-between"><span>Preço por peça</span><b>${brl(c.unitPreco)}</b></div><div class="row" style="justify-content:space-between"><span>Lucro previsto</span><b class="${c.lucro>=0?'pos':'neg'}">${brl(c.lucro)}</b></div>`}</div>
+    </fieldset></div>
+  </div>
+  ${p.sit==='falha'?'':`<fieldset><legend>Vendas desta peça</legend>
+    <p style="margin:0 0 8px">${soldOf(p.id)} de ${num(p.qtd)||1} vendidas · receita <b>${brl(rec)}</b> · lucro <b class="${luc>=0?'pos':'neg'}">${brl(luc)}</b></p>
+    ${vs.map(v=>`<div class="meta">${fdate(v.data)} · ${esc(v.qtd)}× ${brl(num(v.unit))} · ${esc(v.cli||v.canal||'')}${v.pago===false?' · pendente':''}</div>`).join('')}
+  </fieldset>`}
+  <div class="row" style="margin-top:18px">${p.sit!=='falha'&&availOf(p)?`<button class="pri" type="button" data-sell="${esc(p.id)}">Registrar venda</button>`:''}<button type="button" data-edit="${esc(p.id)}">Editar impressão</button></div>`;
+  $('#ovPc').classList.add('on');
+}
+$('#pcBody').addEventListener('click',e=>{const s=e.target.closest('[data-sell]'),ed=e.target.closest('[data-edit]');
+  if(s){$('#ovPc').classList.remove('on');location.hash='vendas';resetVen(null,s.dataset.sell)}
+  if(ed){$('#ovPc').classList.remove('on');editImpById(ed.dataset.edit)}});
+
+/* ---------- vendas ---------- */
+let editVen=null;
+function venImpOptions(sel){
+  const L=[...S.imp].filter(p=>p.sit!=='falha'&&(availOf(p,editVen?.id)>0||p.id===sel)).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  return `<option value="">Peça sem impressão registrada</option>`+L.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.nome)} · ${fdate(p.data)} · ${availOf(p,editVen?.id)} disponível(is)</option>`).join('');
+}
+function resetVen(v,impId){
+  editVen=v||null;
+  v=v||{data:today(),qtd:1,impId:impId||'',tax:S.cfg.tax,impo:S.cfg.impo,frete:0,pago:true};
+  $('#vImp').innerHTML=venImpOptions(v.impId);$('#vImp').value=v.impId||'';
+  $('#vProd').value=v.prod||'';$('#vData').value=v.data||today();$('#vQtd').value=v.qtd||1;
+  $('#vUnit').value=v.unit??'';$('#vCusto').value=v.custoUnit??'';$('#vCanal').value=v.canal||'';$('#vCli').value=v.cli||'';
+  $('#vTax').value=v.tax??'';$('#vImpo').value=v.impo??'';$('#vFrete').value=v.frete??0;$('#vPago').checked=v.pago!==false;$('#vObs').value=v.obs||'';
+  $('#venTitle').textContent=editVen?'Editar venda':'Registrar venda';$('#venErr').textContent='';
+  if(!editVen&&v.impId)fillFromImp(true);
+  $('#wProd').hidden=!!$('#vImp').value;renderVenCalc();
+}
+function fillFromImp(force){
+  const p=impById($('#vImp').value);$('#wProd').hidden=!!p;if(!p)return;const c=C(p);
+  if(force||!$('#vUnit').value)$('#vUnit').value=(Math.round(c.unitPreco*100)/100).toFixed(2);
+  $('#vCusto').value=(Math.round(c.unitCusto*100)/100).toFixed(2);
+  if(p.cli&&!$('#vCli').value)$('#vCli').value=p.cli;
+}
+$('#vImp').addEventListener('change',()=>{fillFromImp(true);renderVenCalc()});
+function readVen(){
+  const p=impById($('#vImp').value);
+  return{...(editVen||{}),id:editVen?.id||uid(),data:$('#vData').value,impId:p?p.id:'',prod:p?p.nome:$('#vProd').value.trim(),qtd:Math.max(1,num($('#vQtd').value)||1),
+    unit:num($('#vUnit').value),custoUnit:num($('#vCusto').value),tax:num($('#vTax').value),impo:num($('#vImpo').value),frete:num($('#vFrete').value),
+    canal:$('#vCanal').value.trim(),cli:$('#vCli').value.trim(),pago:$('#vPago').checked,obs:$('#vObs').value.trim(),criado:editVen?.criado||Date.now()};
+}
+function renderVenCalc(){
+  const v=readVen(),k=vcalc(v);
+  const R=[['Receita',k.rec],['Taxa da plataforma',-k.tx],['Impostos',-k.im],['Frete / custo seu',-k.fr],['Custo das peças',-k.cu]];
+  const p=impById(v.impId),av=p?availOf(p,editVen?.id):null;
+  $('#venBrk').innerHTML=R.map(r=>`<div><span>${r[0]}</span><b>${brl(r[1])}</b></div>`).join('')+
+    `<div class="price"><div class="meta">Lucro desta venda</div><div class="big" style="color:${k.lucro>=0?'var(--acc)':'var(--bad)'}">${brl(k.lucro)}</div><div class="meta">${pct(k.rec?k.lucro/k.rec*100:0)} da receita</div></div>`+
+    (p&&v.qtd>av?`<p class="err">Só há ${av} peça(s) disponível(is) dessa impressão.</p>`:'');
+}
+$('#fVen').addEventListener('input',renderVenCalc);$('#fVen').addEventListener('change',renderVenCalc);
+$('#bVenReset').addEventListener('click',()=>resetVen());
+$('#fVen').addEventListener('submit',async e=>{
+  e.preventDefault();const v=readVen();
+  if(!v.prod)return $('#venErr').textContent='Escolha a peça ou escreva o nome dela.';
+  if(!(v.unit>0))return $('#venErr').textContent='Informe o preço por peça.';
+  const was=!!editVen;
+  try{await store.put('ven',v);resetVen();toast(was?'Venda atualizada':'Venda registrada')}catch(err){$('#venErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+});
+function inPer(d){
+  const per=$('#vPer').value,t=new Date(),ym=today().slice(0,7);d=d||'';
+  if(per==='m')return d.slice(0,7)===ym;
+  if(per==='pm'){const p=new Date(t.getFullYear(),t.getMonth()-1,1);return d.slice(0,7)===ymd(p).slice(0,7)}
+  if(per==='y')return d.slice(0,4)===ym.slice(0,4);return true;
+}
+function bars(el,M,lab){
+  const ks=Object.keys(M).sort((a,b)=>M[b].v-M[a].v).slice(0,8),mx=Math.max(...ks.map(k=>M[k].v),1);
+  el.innerHTML=ks.length?ks.map(k=>`<div class="br"><span>${esc(lab?lab(k):k)}</span><span class="t"><i style="width:${(M[k].v/mx*100).toFixed(1)}%"></i><u style="width:${(Math.max(0,M[k].l)/mx*100).toFixed(1)}%"></u></span><span class="v"><b>${brl(M[k].v)}</b><br><span class="${M[k].l>=0?'pos':'neg'}">${brl(M[k].l)}</span></span></div>`).join(''):'<div class="meta">Sem vendas no período.</div>';
+}
+function renderVen(){
+  const sel=$('#vImp');if(document.activeElement!==sel){const v=sel.value;sel.innerHTML=venImpOptions(v);sel.value=v}
+  $('#clis').innerHTML=opts([...S.ven.map(v=>v.cli),...S.imp.map(p=>p.cli)]);
+  const P=S.ven.filter(v=>inPer(v.data));
+  let rec=0,luc=0,qt=0,pend=0;const by={cli:{},canal:{},prod:{}};
+  for(const v of P){const k=vcalc(v);rec+=k.rec;luc+=k.lucro;qt+=num(v.qtd);if(v.pago===false)pend+=k.rec;
+    for(const[g,key]of[['cli',v.cli||'Sem cliente'],['canal',v.canal||'Sem canal'],['prod',v.prod||'Sem nome']]){by[g][key]=by[g][key]||{v:0,l:0};by[g][key].v+=k.rec;by[g][key].l+=k.lucro}}
+  let fal=0;for(const p of S.imp)if(p.sit==='falha'&&inPer(p.data))fal+=C(p).custo;
+  const K=[[brl(rec),'faturamento, '+qt+' peças'],[brl(luc-fal),'lucro'+(fal?' (−'+brl(fal)+' de falhas)':''),1],[brl(P.length?rec/P.length:0),'ticket médio por venda'],[brl(pend),'a receber']];
+  $('#venKpis').innerHTML=K.map(k=>`<div class="kpi${k[2]?' hot':''}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
+  bars($('#rCli'),by.cli);bars($('#rCanal'),by.canal);bars($('#rProd'),by.prod);
+  const M={};for(const v of S.ven){const k=(v.data||'').slice(0,7);if(!k)continue;const c=vcalc(v);M[k]=M[k]||{v:0,l:0};M[k].v+=c.rec;M[k].l+=c.lucro}
+  const ks=Object.keys(M).sort().slice(-6),mx=Math.max(...ks.map(k=>M[k].v),1);
+  $('#rMes').innerHTML=ks.length?ks.map(k=>`<div class="br"><span>${MN[+k.slice(5)-1]}/${k.slice(2,4)}</span><span class="t"><i style="width:${(M[k].v/mx*100).toFixed(1)}%"></i><u style="width:${(Math.max(0,M[k].l)/mx*100).toFixed(1)}%"></u></span><span class="v"><b>${brl(M[k].v)}</b><br><span class="${M[k].l>=0?'pos':'neg'}">${brl(M[k].l)}</span></span></div>`).join(''):'<div class="meta">Nenhuma venda registrada ainda.</div>';
+  const q=$('#qVen').value.trim().toLowerCase();
+  const L=[...S.ven].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0)).filter(v=>!q||[v.prod,v.cli,v.canal].join(' ').toLowerCase().includes(q));
+  $('#tVen tbody').innerHTML=L.length?L.map(v=>{const k=vcalc(v);return `<tr><td>${fdate(v.data)}</td><td><b>${esc(v.prod)}</b>${v.canal?`<div class="meta">${esc(v.canal)}</div>`:''}</td><td>${esc(v.cli||'')}</td><td class="n">${esc(v.qtd)}</td><td class="n">${brl(k.rec)}</td><td class="n ${k.lucro>=0?'pos':'neg'}">${brl(k.lucro)}</td><td>${v.pago===false?`<button type="button" class="ghost" data-pay="${esc(v.id)}"><span class="tag p">A receber</span></button>`:'<span class="tag">Pago</span>'}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-vedit="${esc(v.id)}">Editar</button><button type="button" class="ghost" data-vdel="${esc(v.id)}">Excluir</button></div></td></tr>`}).join('')
+    :`<tr><td colspan="8" class="meta">${S.ven.length?'Nenhuma venda com essa busca.':'Nenhuma venda registrada ainda. Use o formulário acima ou o botão “Registrar venda” na galeria de peças.'}</td></tr>`;
+}
+$('#vPer').addEventListener('change',renderVen);$('#qVen').addEventListener('input',renderVen);
+$('#tVen').addEventListener('click',async e=>{
+  const ed=e.target.closest('[data-vedit]'),dl=e.target.closest('[data-vdel]'),pay=e.target.closest('[data-pay]');
+  if(ed){resetVen(S.ven.find(v=>v.id===ed.dataset.vedit));$('#fVen').scrollIntoView({behavior:'smooth'})}
+  if(dl){const v=S.ven.find(x=>x.id===dl.dataset.vdel);if(!v)return;await store.del('ven',v.id);if(editVen?.id===v.id)resetVen();toast('Venda excluída, peça voltou ao estoque',()=>store.put('ven',v))}
+  if(pay){const v=S.ven.find(x=>x.id===pay.dataset.pay);if(v){await store.put('ven',{...v,pago:true});toast('Marcada como paga')}}
+});
+
+/* ---------- custos ---------- */
+const CF={w:'cW',kwh:'cKwh',imp:'cImp',vida:'cVida',man:'cMan',mao:'cMao',prep:'cPrep',fal:'cFal',emb:'cEmb',tax:'cTax',impo:'cImpo',marg:'cMarg',minMat:'cMin'};
+function otherRow(o){return `<div class="item" style="grid-template-columns:minmax(0,1fr) 100px 120px 44px"><label>Custo<input class="oN" value="${esc(o.n||'')}" placeholder="Ex.: Aluguel"></label><label>R$<input class="oV" type="number" min="0" step="0.01" value="${esc(o.v??'')}"></label><label>Como<select class="oT"><option value="hora"${o.t==='hora'?' selected':''}>por hora</option><option value="peca"${o.t==='peca'?' selected':''}>por peça</option><option value="mes"${o.t==='mes'?' selected':''}>por mês</option></select></label><button type="button" class="ghost oDel" aria-label="Remover custo">✕</button></div>`}
+function fillCfg(){
+  if($('#fCfg').contains(document.activeElement))return;
+  for(const[k,el]of Object.entries(CF))$('#'+el).value=S.cfg[k]??'';
+  $('#others').innerHTML=(S.cfg.outros||[]).map(otherRow).join('');
+  $('#cfgMsg').textContent=`Custos mensais rateados por ${Math.round(monthlyHours())} h de impressão/mês (média dos últimos 90 dias).`;
+}
+let cfgT=null,cfgBusy=false;
+function readCfg(){const c={...S.cfg};for(const[k,el]of Object.entries(CF))c[k]=num($('#'+el).value);c.outros=$$('#others .item').map(r=>({n:r.querySelector('.oN').value.trim(),v:num(r.querySelector('.oV').value),t:r.querySelector('.oT').value}));return c}
+function saveCfgSoon(){clearTimeout(cfgT);cfgT=setTimeout(async()=>{if(cfgBusy)return saveCfgSoon();cfgBusy=true;const c=readCfg();try{await store.cfg(c);S.cfg=c;$('#cfgMsg').textContent='Custos salvos.';renderAll()}catch(e){$('#cfgMsg').textContent='Não foi possível salvar os custos.'}cfgBusy=false},700)}
+$('#fCfg').addEventListener('input',saveCfgSoon);$('#fCfg').addEventListener('change',saveCfgSoon);
+$('#fCfg').addEventListener('submit',e=>e.preventDefault());
+$('#bAddOther').addEventListener('click',()=>{$('#others').insertAdjacentHTML('beforeend',otherRow({t:'mes'}));$('#others .item:last-child .oN').focus()});
+$('#others').addEventListener('click',e=>{if(e.target.closest('.oDel')){e.target.closest('.item').remove();saveCfgSoon()}});
+
+/* ---------- backup ---------- */
+async function saveFile(name,text,type){
+  if(downloads){try{await downloads.save({filename:name,data:new Blob([text],{type})});$('#bkMsg').textContent='Arquivo gerado: '+name;return}catch(e){}}
+  try{await navigator.clipboard.writeText(text);$('#bkMsg').textContent='Download indisponível aqui: o conteúdo foi copiado para a área de transferência.'}catch(e){$('#bkMsg').textContent='Não foi possível gerar o arquivo.'}
+}
+$('#bExport').addEventListener('click',()=>saveFile('filamentos-backup-'+today()+'.json',JSON.stringify({v:2,fil:S.fil,imp:S.imp,ven:S.ven,cfg:S.cfg},null,1),'application/json'));
+$('#bCsv').addEventListener('click',()=>{
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',n=v=>(Math.round((v||0)*100)/100).toString().replace('.',',');
+  const rows=[['Data','Peça','Cliente','Canal','Qtd','Preço/peça','Receita','Taxa plataforma','Impostos','Frete','Custo das peças','Lucro','Pago']];
+  for(const v of [...S.ven].sort((a,b)=>(a.data||'').localeCompare(b.data||''))){const k=vcalc(v);rows.push([fdate(v.data),v.prod,v.cli,v.canal,v.qtd,n(v.unit),n(k.rec),n(k.tx),n(k.im),n(k.fr),n(k.cu),n(k.lucro),v.pago===false?'Não':'Sim'])}
+  saveFile('vendas-'+today()+'.csv','﻿'+rows.map(r=>r.map(q).join(';')).join('\n'),'text/csv');
+});
+$('#iImport').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const d=JSON.parse(await f.text());const A=k=>Array.isArray(d[k])?d[k].filter(o=>o&&o.id):[];
+    $('#bkMsg').textContent='Importando…';
+    for(const k of['fil','imp','ven'])for(const o of A(k))await store.put(k,o);
+    if(d.cfg)await store.cfg({...DEF,...d.cfg});
+    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('imp').length} impressões e ${A('ven').length} vendas.`;
+  }catch(err){$('#bkMsg').textContent='Arquivo inválido.'}
+});
+
+/* ---------- toast ---------- */
+let tT=null;
+function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=!undo;u.onclick=async()=>{u.hidden=true;$('#toast').classList.remove('on');await undo()};$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),6000)}
+
+/* ---------- views ---------- */
+const VIEWS=['estoque','impressoes','pecas','vendas','custos'];
+function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
+addEventListener('hashchange',route);
+function renderAll(){renderKpis();renderSpools();renderImps();refreshItemOptions();renderPrice();renderGal();renderVen();renderVenCalc()}
+
+/* ---------- boot ---------- */
+store=local;
+route();fillCfg();resetImp();resetVen();renderAll();
+(async()=>{
+  const cl=window.claude;
+  const [db,smp,dl,as]=await Promise.all(['db','sample','downloads','assets'].map(n=>cl?.use?cl.use(n).catch(()=>null):Promise.resolve(null)));
+  sample=smp;downloads=dl;assets=as;
+  if(!sample)$('#msgTela').textContent='A leitura automática de foto não está disponível aqui.';
+  if(!assets)$('#msgProd').textContent='Fotos só são guardadas com o app aberto no Claude.';
+  if(db){store=dbStore(db);setMode('Carregando seus dados…');store.listen()}
+  else{lsLoad();fillCfg();renderAll();setMode('Modo local: os dados ficam só neste navegador. Faça backups.')}
+})();
+}
+</script>
+</body>
+</html>
