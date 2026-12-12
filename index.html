@@ -361,7 +361,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <label>Vida útil (horas)<input id="pVida" type="number" min="1" step="1" required></label>
       <label>Manutenção R$/hora<input id="pMan" type="number" min="0" step="0.01" title="Bicos, correias, placas, graxa…"></label>
       <label>Horas já impressas antes de cadastrar<input id="pHIni" type="number" min="0" step="1" value="0"></label>
+      <label>Manutenção a cada (horas)<input id="pMntInt" type="number" min="0" step="1" placeholder="Ex.: 300"></label>
+      <label>Última manutenção com (horas de uso)<input id="pMntAt" type="number" min="0" step="1"></label>
     </div>
+    <div class="row" style="margin-top:8px"><button type="button" class="sm" id="bMntNow">Fiz a manutenção agora</button><span class="note" id="prtMnt"></span></div>
     <p class="note" id="prtRate"></p>
     <label style="margin-top:12px">Observações<textarea id="pObs"></textarea></label></fieldset>
     <p class="err" id="prtErr"></p>
@@ -471,6 +474,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
           <label>Manutenção R$/h<input id="cMan" type="number" min="0" step="0.01"></label>
         </div>
       </fieldset>
+      <fieldset><legend>Uso das impressoras</legend><div class="g2">
+        <label>Meta de horas por impressora por dia<input id="cMeta" type="number" min="0" max="24" step="0.5" placeholder="Ex.: 16"></label>
+      </div><p class="note" style="margin:6px 0 0">Com a meta, os custos mensais são divididos por impressoras em uso × meta × 30 dias, e a aba Impressoras mostra quanto cada uma rodou no mês. Deixe 0 para usar a média dos últimos 90 dias.</p></fieldset>
       <fieldset><legend>Outros custos</legend>
         <p class="note" style="margin-top:0">Aluguel, internet, software, ferramentas… por hora de máquina, por peça ou mensal.</p>
         <div class="items" id="others"></div>
@@ -677,7 +683,7 @@ const MN=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
 
 const PAL=[['Preto','#1b1b1b'],['Branco','#f4f4f2'],['Cinza','#8a8d91'],['Prata','#c0c4c8'],['Vermelho','#d71920'],['Laranja','#ff6a13'],['Amarelo','#ffd100'],['Verde','#00a650'],['Verde-oliva','#6b7a3a'],['Azul','#0057b8'],['Azul-claro','#5bc2e7'],['Azul-marinho','#1f2a56'],['Roxo','#6d3fa0'],['Rosa','#f49ac1'],['Magenta','#d0127a'],['Marrom','#6b4226'],['Bege','#d9c3a0'],['Dourado','#c9a227'],['Cobre','#b56a3b'],['Natural','#e9e4d4'],['Transparente','#dfe9ec'],['Madeira','#a47449']];
-const DEF={w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,taxOn:false,taxFix:0,impoOn:true,impo:6,marg:40,minMat:500,outros:[]};
+const DEF={meta:0,w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,taxOn:false,taxFix:0,impoOn:true,impo:6,marg:40,minMat:500,outros:[]};
 const KINDS=['fil','prt','ace','pla','imp','ven','ide'];
 
 let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],ide:[],cfg:{...DEF}};
@@ -745,10 +751,16 @@ function aceUsed(aid,skip){let n=0;for(const p of S.imp){if(p.id===skip||p.sit==
 const aceLeft=(a,skip)=>num(a.qtd)-aceUsed(a.id,skip);
 function soldOf(impId,skipVen){let q=0;for(const v of S.ven)if(v.impId===impId&&v.id!==skipVen)q+=num(v.qtd);return q}
 function availOf(p,skipVen){return p.sit==='falha'?0:Math.max(0,(num(p.qtd)||1)-soldOf(p.id,skipVen))}
-function monthlyHours(){const lim=Date.now()-90*864e5;let m=0;for(const p of S.imp){if(Date.parse(p.data+'T12:00')>=lim)m+=totMin(p)}const h=m/60/3;return h>=10?h:120}
+function activePrts(){return S.prt.filter(r=>r.ativa!==false).length}
+function monthlyHours(){if(num(S.cfg.meta)>0)return Math.max(1,activePrts())*num(S.cfg.meta)*30;const lim=Date.now()-90*864e5;let m=0;for(const p of S.imp){if(Date.parse(p.data+'T12:00')>=lim)m+=totMin(p)}const h=m/60/3;return h>=10?h:120}
 function prtSpec(id){const r=prtById(id),c=S.cfg;return r?{nome:r.nome,w:num(r.w),preco:num(r.preco),vida:num(r.vida),man:num(r.man)}:{nome:'Impressora padrão',w:num(c.w),preco:num(c.imp),vida:num(c.vida),man:num(c.man)}}
 const rateOf=s=>(s.vida?s.preco/s.vida:0)+s.man+s.w/1000*num(S.cfg.kwh);
 function prtHours(id){let m=0,n=0;for(const r of ownRuns())if(r.pt.prt===id){m+=num(r.pt.min);n++}return{h:m/60,n}}
+// hours this printer ran in the current month (own parts and shared plates, by date)
+function prtMonth(id){const ym=today().slice(0,7);let m=0;for(const r of ownRuns())if(r.pt.prt===id&&String(r.src.data||'').slice(0,7)===ym)m+=num(r.pt.min);return m/60}
+function prtTotal(r){return prtHours(r.id).h+num(r.hIni)}
+// maintenance: hours left until the next one (null when no interval set)
+function mntLeft(r){const iv=num(r.mntInt);if(!(iv>0))return null;return num(r.mntAt)+iv-prtTotal(r)}
 
 function calc(p,cfg){
   cfg=cfg||S.cfg;
@@ -895,22 +907,31 @@ function renderPrts(){
     const s=prtSpec(r.id),u=prtHours(r.id),tot=u.h+num(r.hIni),life=num(r.vida)?Math.min(1,tot/num(r.vida)):0;
     return `<button type="button" class="prt${r.ativa===false?' off':''}${editPrt?.id===r.id?' sel':''}" data-prt="${esc(r.id)}"><div class="row">${prtSvg(r.tipo==='multi')}<div><h3>${esc(r.nome)}</h3><div class="meta">${esc(r.modelo||'')}${r.ativa===false?' · fora de uso':''}</div></div></div>
     <div class="stats"><span><b>${brl(rateOf(s))}</b>custo por hora</span><span><b>${hrs(u.h)}</b>${u.n} partes impressas</span><span><b>${esc(num(r.w))} W</b>consumo</span><span><b>${pct(life*100)}</b>da vida útil</span></div>
-    <div class="bar${life>.85?' low':''}"><i style="width:${(life*100).toFixed(1)}%"></i></div></button>`}).join('');
+    <div class="bar${life>.85?' low':''}"><i style="width:${(life*100).toFixed(1)}%"></i></div>${prtUseLine(r)}</button>`}).join('');
 }
+function prtUseLine(r){
+  const L=[],mh=prtMonth(r.id),meta=num(S.cfg.meta),day=new Date().getDate();
+  if(meta>0&&r.ativa!==false){const goal=meta*day,p=goal?mh/goal*100:0;L.push(`<div class="meta">Este mês: <b>${hm(mh*60)}</b> de ${hrs(goal)} da meta até hoje (${pct(p)})</div><div class="bar${p<50?' low':''}"><i style="width:${Math.min(100,p).toFixed(1)}%"></i></div>`)}
+  else if(mh>0)L.push(`<div class="meta">Este mês: <b>${hm(mh*60)}</b> de impressão</div>`);
+  const ml=mntLeft(r);if(ml!=null)L.push(ml<=0?`<div><span class="tag p">Manutenção vencida</span> <span class="meta">passou ${hrs(-ml)}</span></div>`:`<div class="meta">Próxima manutenção em ${hrs(ml)}</div>`);
+  return L.join('');
+}
+function prtMntMsg(){const r=editPrt;if(!r){$('#prtMnt').textContent='';$('#bMntNow').hidden=true;return}$('#bMntNow').hidden=false;const t=prtTotal(r);$('#prtMnt').textContent=`Esta impressora tem ${hrs(t)} de uso.`}
 let editPrt=null;
-const PF={nome:'pNome',modelo:'pModelo',tipo:'pTipo',data:'pData',w:'pW',preco:'pPreco',vida:'pVida',man:'pMan',hIni:'pHIni',obs:'pObs'};
+const PF={nome:'pNome',modelo:'pModelo',tipo:'pTipo',data:'pData',w:'pW',preco:'pPreco',vida:'pVida',man:'pMan',hIni:'pHIni',mntInt:'pMntInt',mntAt:'pMntAt',obs:'pObs'};
 function openPrt(id,focus=true){
   editPrt=id?prtById(id):null;const r=editPrt||{tipo:'mono',w:150,vida:5000,man:0.3,hIni:0,ativa:true};
   for(const[k,el]of Object.entries(PF))$('#'+el).value=r[k]??'';$('#pAtiva').checked=r.ativa!==false;
   $('#prtTitle').textContent=editPrt?'Editar '+r.nome:'Cadastrar impressora';$('#bSavePrt').textContent=editPrt?'Salvar alterações':'Salvar impressora';
-  $('#bDelPrt').hidden=!editPrt;$('#bDelPrt').dataset.sure='';$('#bDelPrt').textContent='Excluir';$('#prtErr').textContent='';prtRateMsg();renderPrts();
+  $('#bDelPrt').hidden=!editPrt;$('#bDelPrt').dataset.sure='';$('#bDelPrt').textContent='Excluir';$('#prtErr').textContent='';prtRateMsg();prtMntMsg();renderPrts();
   if(focus){$('#fPrt').scrollIntoView({behavior:'smooth',block:'start'});$('#pNome').focus({preventScroll:true})}
 }
 function prtRateMsg(){const s={w:num($('#pW').value),preco:num($('#pPreco').value),vida:num($('#pVida').value),man:num($('#pMan').value)};$('#prtRate').textContent=`Custo por hora de impressão: ${brl(rateOf(s))} (máquina ${brl((s.vida?s.preco/s.vida:0)+s.man)} + energia ${brl(s.w/1000*num(S.cfg.kwh))}).`}
 $('#fPrt').addEventListener('input',prtRateMsg);
+$('#bMntNow').addEventListener('click',()=>{if(!editPrt)return;$('#pMntAt').value=Math.round(prtTotal(editPrt));if(!num($('#pMntInt').value))$('#pMntInt').focus();$('#prtMnt').textContent='Anotado. Clique em Salvar alterações para guardar.'});
 $('#fPrt').addEventListener('submit',async e=>{
   e.preventDefault();const o={...(editPrt||{}),id:editPrt?.id||uid(),criado:editPrt?.criado||Date.now()};
-  for(const[k,el]of Object.entries(PF))o[k]=$('#'+el).value.trim();for(const k of['w','preco','vida','man','hIni'])o[k]=num(o[k]);o.ativa=$('#pAtiva').checked;
+  for(const[k,el]of Object.entries(PF))o[k]=$('#'+el).value.trim();for(const k of['w','preco','vida','man','hIni'])o[k]=num(o[k]);for(const k of['mntInt','mntAt']){if(o[k]==='')delete o[k];else o[k]=num(o[k])}o.ativa=$('#pAtiva').checked;
   if(!o.nome)return $('#prtErr').textContent='Dê um apelido à impressora.';
   try{await store.put('prt',o);openPrt(null,false);toast(o.nome+' salva')}catch(err){$('#prtErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
 });
@@ -1298,14 +1319,14 @@ $('#tVen').addEventListener('click',async e=>{
 });
 
 /* ---------- custos ---------- */
-const CF={kwh:'cKwh',mao:'cMao',prep:'cPrep',fal:'cFal',emb:'cEmb',taxFix:'cTaxFix',impo:'cImpo',marg:'cMarg',minMat:'cMin',w:'cW',imp:'cImp',vida:'cVida',man:'cMan'};
+const CF={meta:'cMeta',kwh:'cKwh',mao:'cMao',prep:'cPrep',fal:'cFal',emb:'cEmb',taxFix:'cTaxFix',impo:'cImpo',marg:'cMarg',minMat:'cMin',w:'cW',imp:'cImp',vida:'cVida',man:'cMan'};
 function otherRow(o){return `<div class="item" style="grid-template-columns:minmax(0,1fr) 100px 120px 44px"><label>Custo<input class="oN" value="${esc(o.n||'')}" placeholder="Ex.: Aluguel"></label><label>R$<input class="oV" type="number" min="0" step="0.01" value="${esc(o.v??'')}"></label><label>Como<select class="oT"><option value="hora"${o.t==='hora'?' selected':''}>por hora</option><option value="peca"${o.t==='peca'?' selected':''}>por peça</option><option value="mes"${o.t==='mes'?' selected':''}>por mês</option></select></label><button type="button" class="ghost oDel" aria-label="Remover custo">✕</button></div>`}
 function fillCfg(){
   if($('#fCfg').contains(document.activeElement))return;
   for(const[k,el]of Object.entries(CF))$('#'+el).value=S.cfg[k]??'';
   $('#cTaxOn').value=S.cfg.taxOn?'sim':'nao';$('#cImpoOn').value=S.cfg.impoOn===false?'nao':'sim';cfgToggles();
   $('#others').innerHTML=(S.cfg.outros||[]).map(otherRow).join('');
-  $('#cfgMsg').textContent=`Custos mensais rateados por ${Math.round(monthlyHours())} h de máquina/mês (média dos últimos 90 dias).`;
+  $('#cfgMsg').textContent=`Custos mensais rateados por ${Math.round(monthlyHours()).toLocaleString('pt-BR')} h de máquina/mês (${num(S.cfg.meta)>0?`${Math.max(1,activePrts())} impressora(s) × ${num(S.cfg.meta)} h × 30 dias`:'média dos últimos 90 dias'}).`;
 }
 let cfgT=null,cfgBusy=false;
 function cfgToggles(){$('#cTaxFix').disabled=$('#cTaxOn').value!=='sim';$('#cImpo').disabled=$('#cImpoOn').value!=='sim'}
