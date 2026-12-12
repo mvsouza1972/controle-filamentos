@@ -606,7 +606,7 @@ const hrs=h=>Math.round(h||0).toLocaleString('pt-BR')+' h';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'');
 /* Firebase project used when the app runs outside Claude (GitHub Pages etc.). Fill in from the Firebase console. These values are public by design: access is controlled by the Firestore rules and the "Acesso" list. */
-const FB={apiKey:'',authDomain:'',projectId:'',appId:''};
+const FB={apiKey:'AIzaSyBOM-pHTqpN1cuK2HloKq3Wto40WBN0eW8',authDomain:'controle-filamentos.firebaseapp.com',projectId:'controle-filamentos',storageBucket:'controle-filamentos.firebasestorage.app',messagingSenderId:'674626827667',appId:'1:674626827667:web:6124f91e3f4ec5cbc2a466'};
 const FOTO={},fotoWait=new Set();let fotoLoad=null;
 const blob=id=>{if(!id||!/^[\w.:@+~-]+$/.test(id))return'';if(id.startsWith('fb_')){if(FOTO[id])return FOTO[id];if(fotoLoad&&!fotoWait.has(id)){fotoWait.add(id);fotoLoad(id)}return''}return'/_blob/'+id};
 const MN=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
