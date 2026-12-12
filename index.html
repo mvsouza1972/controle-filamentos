@@ -24,6 +24,7 @@ pla/<id>  placa compartilhada (one print run holding several different pieces): 
            explicit fr values leave, equally.
 ven/<id>  venda: {data, impId (imp id or ""), prod (name), qtd, unit (price per piece), custoUnit (cost per piece),
            tax (% platform), impo (% tax), frete (R$ seller-paid), canal, cli, pago:true|false, obs, criado}
+acesso/<email> (only outside Claude, Firebase mode): {nome, papel:"dono"|"membro", criado}   fotos/<id> (Firebase mode): {d: data URL}
 cfg/main  {kwh, mao, prep, fal, emb, tax, impo, marg, minMat, w, imp, vida, man (default printer), outros:[{n, v, t:"hora"|"peca"|"mes"}],
            orcEmp, orcCont, orcPrazo, orcVal (quote defaults: business name, contact, delivery time, validity; all optional text)}
 -->
@@ -163,6 +164,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .shopi .pr{text-align:right;font-size:14px}
 .mf3 select{margin-top:4px}
 .prt,.spool,.ace,.card{justify-content:stretch;align-content:start}
+#gate{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;place-items:center;padding:24px}
+#gate .box{max-width:440px;display:grid;gap:16px;text-align:center;justify-items:center}
+#gate .box svg{width:120px;height:120px}
+.who{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;font-size:14px;color:var(--mut)}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 </style>
@@ -172,7 +177,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <header class="band"><div class="wrap">
   <div class="top">
     <h1>Controle de filamentos</h1>
-    <div class="mode" id="mode">Conectando…</div>
+    <div><div class="mode" id="mode">Conectando…</div><div class="who" id="who" hidden><span id="whoMail"></span><button type="button" class="ghost sm" id="bSair">Sair</button></div></div>
   </div>
   <div class="kpis" id="kpis"></div>
   <nav id="nav">
@@ -182,6 +187,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <a href="#vendas">Vendas</a>
     <a href="#impressoras">Impressoras</a>
     <a href="#custos">Custos e margem</a>
+    <a href="#acesso" id="navAcesso" hidden>Acesso</a>
   </nav>
 </div></header>
 
@@ -353,6 +359,23 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div class="row" style="margin-bottom:12px"><h2>Minhas impressoras</h2><span class="sp"></span><button type="button" id="bNewPrt">Nova impressora</button></div>
       <div class="prts" id="prts"></div>
     </div>
+  </div>
+</div></section>
+
+<!-- ACESSO (Firebase mode, owner only) -->
+<section class="band" id="v-acesso" hidden><div class="wrap">
+  <div class="split">
+    <form id="fAcc" autocomplete="off">
+      <h2>Quem pode acessar</h2>
+      <p class="note">Só entram as contas Google cadastradas aqui. Todas veem e editam os mesmos dados; só você gerencia esta lista.</p>
+      <fieldset><legend>Liberar acesso</legend><div class="g2">
+        <label>E-mail da conta Google<input id="accMail" type="email" required placeholder="nome@gmail.com"></label>
+        <label>Nome<input id="accNome" placeholder="Opcional"></label>
+      </div></fieldset>
+      <p class="err" id="accErr"></p>
+      <div class="row"><button class="pri" type="submit">Liberar acesso</button></div>
+    </form>
+    <div class="panel"><h3>Contas liberadas</h3><div id="accList" class="brk" style="margin-top:12px"></div></div>
   </div>
 </div></section>
 
@@ -556,6 +579,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </div>
 
+<div id="gate" hidden><div class="box">
+  <svg viewBox="0 0 170 170" aria-hidden="true"><circle cx="85" cy="85" r="82" fill="var(--soft)" stroke="var(--line)" stroke-width="2"/><circle cx="85" cy="85" r="70" fill="#ff5a1f"/><circle cx="85" cy="85" r="26" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/><circle cx="85" cy="85" r="9" fill="var(--soft)" stroke="var(--line)"/></svg>
+  <h1 style="font-size:clamp(28px,6vw,40px)">Controle de filamentos</h1>
+  <p id="gateMsg">Carregando…</p>
+  <button class="pri" type="button" id="bEntrar" hidden>Entrar com Google</button>
+  <button class="ghost" type="button" id="bTrocar" hidden>Entrar com outra conta</button>
+</div></div>
+
 <div class="toast" id="toast" role="status"><span id="toastT"></span><button type="button" id="toastU" hidden>Desfazer</button></div>
 
 <script>
@@ -574,7 +605,10 @@ const hm=min=>{min=Math.round(min||0);const h=Math.floor(min/60),m=min%60;return
 const hrs=h=>Math.round(h||0).toLocaleString('pt-BR')+' h';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'');
-const blob=id=>id&&/^[\w.:@+~-]+$/.test(id)?'/_blob/'+id:'';
+/* Firebase project used when the app runs outside Claude (GitHub Pages etc.). Fill in from the Firebase console. These values are public by design: access is controlled by the Firestore rules and the "Acesso" list. */
+const FB={apiKey:'',authDomain:'',projectId:'',appId:''};
+const FOTO={},fotoWait=new Set();let fotoLoad=null;
+const blob=id=>{if(!id||!/^[\w.:@+~-]+$/.test(id))return'';if(id.startsWith('fb_')){if(FOTO[id])return FOTO[id];if(fotoLoad&&!fotoWait.has(id)){fotoWait.add(id);fotoLoad(id)}return''}return'/_blob/'+id};
 const MN=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
 
@@ -958,7 +992,7 @@ $('#fImp').addEventListener('submit',async e=>{
   try{await store.put('imp',p);resetImp();toast(was?'Peça atualizada':'Peça salva e estoque atualizado')}catch(err){$('#impErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
 });
 $('#iProd').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;showPv($('#pvProd'),'',URL.createObjectURL(f));
-  if(!assets){$('#msgProd').textContent='Fotos só são guardadas com o app aberto no Claude.';return}
+  if(!assets){$('#msgProd').textContent='Não é possível guardar fotos neste modo.';return}
   $('#msgProd').textContent='Enviando foto…';const id=await upload(await shrink(f));if(id){fotoProd=id;$('#msgProd').textContent='Foto guardada.'}else $('#msgProd').textContent='Não foi possível guardar a foto.'});
 $('#parts').addEventListener('change',async e=>{
   const inp=e.target.closest('.pTela');if(!inp)return;const file=inp.files[0];inp.value='';if(!file)return;
@@ -1079,7 +1113,8 @@ function renderGal(){
 }
 $('#qGal').addEventListener('input',renderGal);$('#fGal').addEventListener('change',renderGal);
 $('#gal').addEventListener('click',e=>{const b=e.target.closest('[data-pc]');if(b)openPc(b.dataset.pc)});
-function openPc(id){
+let curPc=null;
+function openPc(id){curPc=id;
   const p=impById(id);if(!p)return;const c=C(p),vs=S.ven.filter(v=>v.impId===p.id);
   let rec=0,luc=0;for(const v of vs){const k=vcalc(v);rec+=k.rec;luc+=k.lucro}
   $('#pcTitle').textContent=p.nome;
@@ -1340,7 +1375,7 @@ $('#ovPla').addEventListener('closed',()=>{plaMf=null;$('#lMf').innerHTML=''});
 
 /* ---------- arquivos: baixar e copiar ---------- */
 async function offerFile(name,data,el){
-  if(!downloads){el.textContent='Baixar arquivos só funciona com o app aberto no Claude. Use o botão de copiar.';return}
+  if(!downloads){el.textContent='Baixar arquivos não está disponível aqui. Use o botão de copiar.';return}
   try{await downloads.save({filename:name,data});el.textContent='Arquivo pronto: '+name}catch(e){el.textContent='O arquivo não foi baixado. Tente de novo.'}
 }
 async function copyText(t,el,box){
@@ -1474,19 +1509,96 @@ let tT=null;
 function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=!undo;u.onclick=async()=>{u.hidden=true;$('#toast').classList.remove('on');await undo()};$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),6000)}
 
 /* ---------- views ---------- */
-const VIEWS=['estoque','impressoes','pecas','vendas','impressoras','custos'];
+const VIEWS=['estoque','impressoes','pecas','vendas','impressoras','custos','acesso'];
 function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
 addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route()});
 function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc()}
+
+/* ---------- Firebase mode (outside Claude) ---------- */
+async function startFirebase(){
+  const gate=$('#gate'),msg=$('#gateMsg'),bIn=$('#bEntrar'),bTr=$('#bTrocar');
+  const show=(t,login,other)=>{gate.hidden=false;msg.textContent=t;bIn.hidden=!login;bTr.hidden=!other};
+  show('Carregando…');
+  let A,Au,F;
+  try{const V='https://www.gstatic.com/firebasejs/11.0.2/';[A,Au,F]=await Promise.all([import(V+'firebase-app.js'),import(V+'firebase-auth.js'),import(V+'firebase-firestore.js')])}
+  catch(e){show('Não foi possível carregar o sistema de login. Verifique a internet e recarregue a página.');return}
+  const app=A.initializeApp(FB),auth=Au.getAuth(app),db=F.getFirestore(app),prov=new Au.GoogleAuthProvider();
+  prov.setCustomParameters({prompt:'select_account'});
+  const login=async()=>{try{await Au.signInWithPopup(auth,prov)}catch(e){if(/popup/.test(e.code||''))await Au.signInWithRedirect(auth,prov);else show('Não foi possível entrar: '+(e.code||e.message),true)}};
+  bIn.onclick=login;bTr.onclick=async()=>{await Au.signOut(auth);login()};
+  $('#bSair').onclick=async()=>{await Au.signOut(auth);location.reload()};
+  let started=false;
+  Au.onAuthStateChanged(auth,async u=>{
+    if(!u){show('Entre com uma conta Google que tenha acesso liberado.',true);return}
+    const mail=(u.email||'').toLowerCase();show('Verificando acesso de '+mail+'…');
+    let me=null;
+    try{const s=await F.getDoc(F.doc(db,'acesso',mail));if(s.exists())me=s.data()}catch(e){}
+    if(!me){try{me={nome:u.displayName||'',papel:'dono',criado:Date.now()};await F.setDoc(F.doc(db,'acesso',mail),me)}catch(e){me=null}}
+    if(!me){show(`A conta ${mail} ainda não tem acesso. Peça ao responsável para liberar este e-mail.`,false,true);return}
+    gate.hidden=true;$('#who').hidden=false;$('#whoMail').textContent=(u.displayName?u.displayName+' · ':'')+mail;
+    if(started)return;started=true;
+    const dono=me.papel==='dono';$('#navAcesso').hidden=!dono;
+    store=fbStore(F,db);assets=fbAssets(F,db);
+    fotoLoad=async id=>{try{const s=await F.getDoc(F.doc(db,'fotos',id));if(s.exists()){FOTO[id]=s.data().d;refreshPhotos()}}catch(e){}};
+    $('#msgProd').textContent='Aparece na galeria de peças.';
+    setMode('Carregando dados…');store.listen();
+    if(dono)accListen(F,db,mail);
+  });
+}
+function fbStore(F,db){
+  const clean=o=>JSON.parse(JSON.stringify(o));
+  return{
+    async put(k,o){await F.setDoc(F.doc(db,k,o.id),clean(o))},
+    async del(k,id){await F.deleteDoc(F.doc(db,k,id))},
+    async cfg(c){await F.setDoc(F.doc(db,'cfg','main'),clean(c))},
+    listen(){
+      const t=setTimeout(()=>setMode('Os dados ainda não carregaram. Verifique a conexão.'),10000);
+      for(const k of KINDS)F.onSnapshot(F.collection(db,k),s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache){clearTimeout(t);setMode('Salvo na nuvem')}renderAll()},e=>{clearTimeout(t);setMode('Sem permissão para ler os dados ('+e.code+').')});
+      F.onSnapshot(F.doc(db,'cfg','main'),s=>{if(s.exists()){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
+    }
+  };
+}
+function fbAssets(F,db){
+  return{async upload(b){
+    let url='';for(const [mx,q] of [[1280,.75],[1000,.65],[800,.55]]){const r=await shrink(b,mx);const sm=await new Promise(res=>{const c=document.createElement('canvas');createImageBitmap(r).then(bm=>{c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);res(c.toDataURL('image/jpeg',q))}).catch(()=>res(''))});url=sm;if(sm&&sm.length<900000)break}
+    if(!url||url.length>=1000000)throw{code:'too_big'};
+    const id='fb_'+uid();await F.setDoc(F.doc(db,'fotos',id),{d:url,criado:Date.now()});FOTO[id]=url;return{id};
+  }};
+}
+function refreshPhotos(){
+  renderAll();
+  if($('#ovPc').classList.contains('on')&&curPc)openPc(curPc);
+  showPv($('#pvProd'),fotoProd);
+  $$('#parts .part').forEach(d=>{const im=d.querySelector('.pPv'),id=d.dataset.foto;if(im&&id&&!im.getAttribute('src'))showPv(im,id)});
+  if($('#ovPla').classList.contains('on')&&plaFoto)showPv($('#lPv'),plaFoto);
+}
+function accListen(F,db,mine){
+  F.onSnapshot(F.collection(db,'acesso'),s=>{
+    const L=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.papel==='dono'?-1:0)-(b.papel==='dono'?-1:0)||a.id.localeCompare(b.id));
+    $('#accList').innerHTML=L.map(a=>`<div><span><b>${esc(a.nome||a.id)}</b>${a.nome?` <span class="meta">${esc(a.id)}</span>`:''}${a.papel==='dono'?' <span class="tag p">Responsável</span>':''}</span>${a.papel==='dono'?'<span></span>':`<button type="button" class="ghost sm" data-rm="${esc(a.id)}">Remover</button>`}</div>`).join('');
+  });
+  $('#fAcc').onsubmit=async e=>{e.preventDefault();const m=$('#accMail').value.trim().toLowerCase();
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m))return $('#accErr').textContent='Digite um e-mail válido.';
+    try{await F.setDoc(F.doc(db,'acesso',m),{nome:$('#accNome').value.trim(),papel:'membro',criado:Date.now()});$('#accMail').value='';$('#accNome').value='';$('#accErr').textContent='';toast('Acesso liberado para '+m)}
+    catch(err){$('#accErr').textContent='Não foi possível liberar: '+(err.code||err.message)}};
+  $('#accList').onclick=async e=>{const b=e.target.closest('[data-rm]');if(!b)return;const id=b.dataset.rm;
+    if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar remoção';return}
+    try{await F.deleteDoc(F.doc(db,'acesso',id));toast('Acesso removido: '+id)}catch(err){toast('Não foi possível remover')}};
+}
 
 /* ---------- boot ---------- */
 store=local;
 route();fillCfg();resetImp();resetVen();openPrt(null,false);renderAll();
 (async()=>{
   const cl=window.claude;
+  if(!cl?.use){
+    downloads={async save({filename,data}){const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));const a=document.createElement('a');a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}};
+    if(FB.apiKey&&FB.projectId)return startFirebase();
+    lsLoad();fillCfg();renderAll();setMode('Modo local: os dados ficam só neste navegador. Faça backups.');return;
+  }
   const [db,smp,dl,as]=await Promise.all(['db','sample','downloads','assets'].map(n=>cl?.use?cl.use(n).catch(()=>null):Promise.resolve(null)));
   sample=smp;downloads=dl;assets=as;
-  if(!assets)$('#msgProd').textContent='Fotos só são guardadas com o app aberto no Claude.';
+  if(!assets)$('#msgProd').textContent='Não é possível guardar fotos neste modo.';
   if(db){store=dbStore(db);setMode('Carregando seus dados…');store.listen()}
   else{lsLoad();fillCfg();renderAll();setMode('Modo local: os dados ficam só neste navegador. Faça backups.')}
 })();

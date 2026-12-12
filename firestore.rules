@@ -1,0 +1,30 @@
+rules_version = '2';
+// Regras do Firestore para o Controle de filamentos.
+// Antes de publicar no console do Firebase, troque SEU_EMAIL@gmail.com pelo e-mail da conta Google do responsável (em minúsculas).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function email() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return signedIn() && email() == 'SEU_EMAIL@gmail.com';
+    }
+    function allowed() {
+      return isOwner() || (signedIn() && exists(/databases/$(database)/documents/acesso/$(email())));
+    }
+
+    // Lista de quem pode entrar: todos os liberados leem, só o responsável altera.
+    match /acesso/{mail} {
+      allow read: if allowed();
+      allow write: if isOwner();
+    }
+
+    // Dados do app (rolos, impressoras, acessórios, placas, peças, vendas, custos e fotos).
+    match /{col}/{id} {
+      allow read, write: if col != 'acesso' && allowed();
+    }
+  }
+}

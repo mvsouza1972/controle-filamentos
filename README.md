@@ -22,3 +22,15 @@ O arquivo `index.html` roda como um app (artifact) no Claude. Lá ele salva os d
 Aberto direto no navegador, fora do Claude, ele funciona em **modo local**: os dados ficam só naquele navegador (`localStorage`), e as fotos e a leitura automática ficam desativadas. Use o backup para não perder dados.
 
 O modelo de dados está descrito num comentário no início do `index.html`.
+
+## Acesso com conta Google (fora do Claude)
+
+Hospedado fora do Claude (por exemplo, no GitHub Pages), o app pode usar o **Firebase**: login com Google e dados na nuvem. Só entram as contas liberadas na aba **Acesso**, que aparece apenas para o responsável.
+
+1. Crie um projeto em https://console.firebase.google.com
+2. Em **Authentication → Método de login**, ative **Google**. Em **Configurações → Domínios autorizados**, adicione o domínio onde o app fica (ex.: `mvsouza1972.github.io`).
+3. Em **Firestore Database**, crie o banco e, na aba **Regras**, cole o conteúdo de `firestore.rules`, trocando `SEU_EMAIL@gmail.com` pelo e-mail do responsável.
+4. Em **Configurações do projeto → Seus apps**, registre um app Web e copie `apiKey`, `authDomain`, `projectId` e `appId` para a constante `FB` no início do script do `index.html`.
+5. O responsável entra primeiro e libera os outros e-mails na aba **Acesso**.
+
+As chaves do `FB` não são secretas: quem protege os dados são as regras do Firestore.
