@@ -206,6 +206,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <a href="#pecas">Peças</a>
     <a href="#ideias">Ideias</a>
     <a href="#vendas">Vendas</a>
+    <a href="#clientes">Clientes</a>
     <a href="#impressoras">Impressoras</a>
     <a href="#custos">Custos e margem</a>
     <a href="#acesso" id="navAcesso" hidden>Acesso</a>
@@ -220,7 +221,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="tools">
     <label>Buscar<input id="q" type="search" placeholder="Código, cor, marca, material…"></label>
     <label style="flex:0 1 180px">Mostrar<select id="fShow"><option value="all">Todos os rolos</option><option value="ok">Com filamento</option><option value="low">Acabando (≤15%)</option><option value="end">Vazios</option></select></label>
-    <button type="button" id="bShop">Lista de compras</button><button class="pri" id="bNewFil">Cadastrar rolo</button>
+    <button type="button" id="bShop">Lista de compras</button><button type="button" id="bQrAll">Etiquetas QR</button><button class="pri" id="bNewFil">Cadastrar rolo</button>
   </div>
   <div class="spools" id="spools"></div>
   <div style="margin-top:48px">
@@ -428,6 +429,29 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </div></section>
 
+<!-- CLIENTES -->
+<section class="band" id="v-clientes" hidden><div class="wrap">
+  <div class="split">
+    <form id="fCli" autocomplete="off">
+      <div class="row"><h2 id="cliTitle">Cadastrar cliente</h2><span class="sp"></span><button type="button" class="ghost" id="bCliReset">Limpar</button></div>
+      <p class="note">Quem já comprou aparece na lista abaixo, mesmo sem cadastro. Cadastre para guardar o contato e anotações.</p>
+      <div class="g2">
+        <label>Nome<input id="kNome" required></label>
+        <label>Contato<input id="kCont" placeholder="WhatsApp, Instagram, e-mail…"></label>
+        <label>Cidade<input id="kCid"></label>
+        <label class="full">Anotações<textarea id="kObs" placeholder="Preferências, cores, datas importantes…"></textarea></label>
+      </div>
+      <p class="err" id="cliErr"></p>
+      <div class="row"><button class="pri" type="submit" id="bSaveCli">Salvar cliente</button><span class="sp"></span><button type="button" class="dan" id="bDelCli" hidden>Excluir cadastro</button></div>
+    </form>
+    <aside class="panel sticky" aria-live="polite"><h3 id="cliSumT">Clientes</h3><div class="brk" id="cliSum" style="margin-top:12px"></div></aside>
+  </div>
+  <div style="margin-top:48px">
+    <div class="row"><h2>Clientes</h2><span class="sp"></span><label style="flex:0 1 240px">Buscar<input id="qCli" type="search" placeholder="Nome, contato, cidade"></label></div>
+    <div class="scroll" style="margin-top:12px"><table class="stack" id="tCli"><thead><tr><th>Cliente</th><th class="n">Compras</th><th class="n">Total</th><th class="n">Lucro</th><th>Última compra</th><th>Pedidos abertos</th><th></th></tr></thead><tbody></tbody></table></div>
+  </div>
+</div></section>
+
 <!-- IDEIAS -->
 <section class="band" id="v-ideias" hidden><div class="wrap">
   <div class="split">
@@ -596,7 +620,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <label style="margin-top:12px">Observações<textarea id="fObs"></textarea></label></fieldset>
     <div id="filUse" style="margin-top:16px"></div>
     <p class="err" id="filErr"></p>
-    <div class="row"><button class="pri" type="submit">Salvar rolo</button><button type="button" class="ghost" data-close>Cancelar</button><span class="sp"></span><button type="button" class="dan" id="bDelFil" hidden>Excluir rolo</button></div>
+    <div class="row"><button class="pri" type="submit">Salvar rolo</button><button type="button" class="ghost" data-close>Cancelar</button><span class="sp"></span><button type="button" id="bQrFil" hidden>Etiqueta QR</button><button type="button" class="dan" id="bDelFil" hidden>Excluir rolo</button></div>
   </form>
 </div>
 
@@ -735,9 +759,9 @@ const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">
 
 const PAL=[['Preto','#1b1b1b'],['Branco','#f4f4f2'],['Cinza','#8a8d91'],['Prata','#c0c4c8'],['Vermelho','#d71920'],['Laranja','#ff6a13'],['Amarelo','#ffd100'],['Verde','#00a650'],['Verde-oliva','#6b7a3a'],['Azul','#0057b8'],['Azul-claro','#5bc2e7'],['Azul-marinho','#1f2a56'],['Roxo','#6d3fa0'],['Rosa','#f49ac1'],['Magenta','#d0127a'],['Marrom','#6b4226'],['Bege','#d9c3a0'],['Dourado','#c9a227'],['Cobre','#b56a3b'],['Natural','#e9e4d4'],['Transparente','#dfe9ec'],['Madeira','#a47449']];
 const DEF={meta:0,w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,taxOn:false,taxFix:0,impoOn:true,impo:6,marg:40,minMat:500,outros:[]};
-const KINDS=['fil','prt','ace','pla','imp','ven','ide','ped'];
+const KINDS=['fil','prt','ace','pla','imp','ven','ide','ped','cli'];
 
-let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],ide:[],ped:[],cfg:{...DEF}};
+let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],ide:[],ped:[],cli:[],cfg:{...DEF}};
 let store=null,assets=null,sample=null,downloads=null;
 
 /* ---------- storage ---------- */
@@ -891,7 +915,7 @@ function openFil(id){
   for(const[k,el]of Object.entries(FF))$('#'+el).value=f[k]??'';
   setHex(hexOk(f.hex)?f.hex:'#1b1b1b');
   $('#filTitle').textContent=editFil?'Rolo '+f.code:'Cadastrar rolo';
-  $('#bDelFil').hidden=!editFil;$('#filErr').textContent='';
+  $('#bDelFil').hidden=!editFil;$('#bQrFil').hidden=!editFil;$('#filErr').textContent='';
   $('#marcas').innerHTML=opts(S.fil.map(x=>x.marca));$('#forns').innerHTML=opts([...S.fil.map(x=>x.forn),...S.ace.map(x=>x.forn)]);
   if(editFil){const uses=usesOfFil(f.id).map(r=>({data:r.src.data,nome:(r.isPla?'Placa: ':'')+r.src.nome,g:(r.pt.itens||[]).filter(i=>i.fid===f.id).reduce((a,i)=>a+num(i.g),0)})).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
     $('#filUse').innerHTML=`<fieldset style="margin:0"><legend>Uso</legend><p style="margin:0 0 8px"><b>${gr(restOf(f))}</b> restantes · ${gr(usedOf(f.id))} em ${uses.length} impressões · ${brl(precoG(f)*1000)}/kg</p>${uses.slice(0,8).map(u=>`<div class="meta">${fdate(u.data)} · ${esc(u.nome)} · ${gr(u.g)}</div>`).join('')}</fieldset>`}
@@ -1362,7 +1386,7 @@ function renderStats(){
 function bars(el,M){const ks=Object.keys(M).sort((a,b)=>M[b].v-M[a].v).slice(0,8);el.innerHTML=ks.length?barRows(ks,M):'<div class="meta">Sem vendas no período.</div>'}
 function renderVen(){
   const sel=$('#vImp');if(document.activeElement!==sel){const v=sel.value;sel.innerHTML=venImpOptions(v);sel.value=v}
-  $('#clis').innerHTML=opts([...S.ven.map(v=>v.cli),...S.imp.map(p=>p.cli)]);
+  $('#clis').innerHTML=opts([...S.cli.map(c=>c.nome),...S.ven.map(v=>v.cli),...S.imp.map(p=>p.cli),...S.ped.map(e=>e.cli)]);
   const P=S.ven.filter(v=>inPer(v.data));
   let rec=0,luc=0,qt=0,pend=0;const by={cli:{},canal:{},prod:{}};
   for(const v of P){const k=vcalc(v);rec+=k.rec;luc+=k.lucro;qt+=num(v.qtd);if(v.pago===false)pend+=k.rec;
@@ -1426,7 +1450,7 @@ $('#iImport').addEventListener('change',async e=>{
     $('#bkMsg').textContent='Importando…';
     for(const k of KINDS)for(const o of A(k))await store.put(k,o);
     if(d.cfg)await store.cfg({...DEF,...d.cfg});
-    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('prt').length} impressoras, ${A('ace').length} acessórios, ${A('imp').length} peças, ${A('ven').length} vendas, ${A('ide').length} ideias e ${A('ped').length} pedidos.`;
+    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('prt').length} impressoras, ${A('ace').length} acessórios, ${A('imp').length} peças, ${A('ven').length} vendas, ${A('ide').length} ideias, ${A('ped').length} pedidos e ${A('cli').length} clientes.`;
   }catch(err){$('#bkMsg').textContent='Arquivo inválido.'}
 });
 
@@ -1786,6 +1810,96 @@ $('#tPed').addEventListener('click',async ev=>{
 });
 $('#qPed').addEventListener('input',renderPeds);$('#qPedSit').addEventListener('change',renderPeds);
 
+/* ---------- clientes ---------- */
+// client: {id,nome,cont,cid,obs,criado}; the list also shows names found in sales and orders
+let editCli=null;
+const ckey=n=>String(n||'').trim().toLowerCase();
+function cliRows(){
+  const M={};const get=n=>{const k=ckey(n);if(!k)return null;return M[k]=M[k]||{nome:String(n).trim(),n:0,q:0,rec:0,luc:0,last:'',ped:0,reg:null}};
+  for(const c of S.cli){const r=get(c.nome);if(r){r.reg=c;r.nome=c.nome}}
+  for(const v of S.ven){const r=get(v.cli);if(!r)continue;const k=vcalc(v);r.n++;r.q+=num(v.qtd);r.rec+=k.rec;r.luc+=k.lucro;if((v.data||'')>r.last)r.last=v.data}
+  for(const e of S.ped){const r=get(e.cli);if(r&&pedOpen(e))r.ped++}
+  return Object.values(M);
+}
+function resetCli(c,nome){
+  editCli=c||null;c=c||{nome:nome||''};
+  $('#kNome').value=c.nome||'';$('#kCont').value=c.cont||'';$('#kCid').value=c.cid||'';$('#kObs').value=c.obs||'';
+  $('#cliTitle').textContent=editCli?'Editar cliente':'Cadastrar cliente';$('#bSaveCli').textContent=editCli?'Salvar alterações':'Salvar cliente';
+  $('#bDelCli').hidden=!editCli;$('#bDelCli').dataset.sure='';$('#bDelCli').textContent='Excluir cadastro';$('#cliErr').textContent='';renderCliSum();
+}
+function renderCliSum(){
+  const nm=ckey($('#kNome').value),r=nm&&cliRows().find(x=>ckey(x.nome)===nm);
+  if(r&&(r.n||r.ped)){$('#cliSumT').textContent=r.nome;
+    const vs=S.ven.filter(v=>ckey(v.cli)===nm).sort((a,b)=>(b.data||'').localeCompare(a.data||'')).slice(0,6);
+    $('#cliSum').innerHTML=[['Compras',r.n],['Peças',r.q],['Total gasto',brl(r.rec)],['Seu lucro com este cliente',brl(r.luc)],['Pedidos em aberto',r.ped]].map(x=>`<div><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')
+      +(vs.length?`<div class="meta" style="margin-top:8px">${vs.map(v=>`${fdate(v.data)} · ${esc(v.prod)} × ${esc(v.qtd)}`).join('<br>')}</div>`:'');return}
+  const R=cliRows();$('#cliSumT').textContent='Clientes';
+  const buy=R.filter(r=>r.n),ym=today().slice(0,7),mes=new Set(S.ven.filter(v=>(v.data||'').slice(0,7)===ym&&v.cli).map(v=>ckey(v.cli))).size;
+  const back=buy.filter(r=>r.n>1).length;
+  $('#cliSum').innerHTML=[['Clientes com compra',buy.length],['Compraram mais de uma vez',back],['Compraram este mês',mes],['Cadastrados',S.cli.length]].map(x=>`<div><span>${x[0]}</span><b>${x[1]}</b></div>`).join('');
+}
+function renderClis(){
+  const tb=$('#tCli tbody');if(!tb)return;if(!$('#fCli').contains(document.activeElement))renderCliSum();
+  const q=$('#qCli').value.trim().toLowerCase();
+  const L=cliRows().filter(r=>!q||[r.nome,r.reg?.cont,r.reg?.cid].join(' ').toLowerCase().includes(q)).sort((a,b)=>b.rec-a.rec||a.nome.localeCompare(b.nome));
+  tb.innerHTML=L.length?L.map(r=>`<tr><td><b>${esc(r.nome)}</b>${r.reg?.cont?`<div class="meta">${esc(r.reg.cont)}</div>`:''}${r.reg?.cid?`<div class="meta">${esc(r.reg.cid)}</div>`:''}</td><td class="n">${r.n}</td><td class="n">${brl(r.rec)}</td><td class="n ${r.luc>=0?'pos':'neg'}">${brl(r.luc)}</td><td>${r.last?fdate(r.last):'<span class="meta">—</span>'}</td><td>${r.ped||'<span class="meta">—</span>'}</td><td><button type="button" class="ghost sm" data-kedit="${esc(r.nome)}">${r.reg?'Editar':'Cadastrar'}</button></td></tr>`).join('')
+    :`<tr><td colspan="7" class="meta">${S.cli.length||S.ven.length?'Nenhum cliente com essa busca.':'Nenhum cliente ainda. Quem comprar aparece aqui sozinho.'}</td></tr>`;
+}
+$('#bCliReset').addEventListener('click',()=>resetCli());
+$('#kNome').addEventListener('input',renderCliSum);$('#qCli').addEventListener('input',renderClis);
+$('#tCli').addEventListener('click',e=>{const b=e.target.closest('[data-kedit]');if(!b)return;const k=ckey(b.dataset.kedit),c=S.cli.find(x=>ckey(x.nome)===k);resetCli(c,b.dataset.kedit);$('#fCli').scrollIntoView({behavior:'smooth'})});
+$('#fCli').addEventListener('submit',async e=>{
+  e.preventDefault();const nome=$('#kNome').value.trim();if(!nome)return $('#cliErr').textContent='Escreva o nome.';
+  const dup=S.cli.find(x=>ckey(x.nome)===ckey(nome)&&x.id!==editCli?.id);if(dup)return $('#cliErr').textContent='Já existe um cadastro com esse nome.';
+  const o={...(editCli||{}),id:editCli?.id||uid(),nome,cont:$('#kCont').value.trim(),cid:$('#kCid').value.trim(),obs:$('#kObs').value.trim(),criado:editCli?.criado||Date.now()};
+  try{await store.put('cli',o);toast(editCli?'Cliente atualizado':'Cliente salvo');resetCli()}catch(err){$('#cliErr').textContent='Não foi possível salvar.'}
+});
+$('#bDelCli').addEventListener('click',async e=>{const b=e.currentTarget;if(!editCli)return;
+  if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar exclusão';return}
+  const o=editCli;try{await store.del('cli',o.id);resetCli();toast('Cadastro excluído (as vendas continuam)',()=>store.put('cli',o))}catch(err){$('#cliErr').textContent='Não foi possível excluir.'}});
+$('#eCli').addEventListener('change',()=>{const c=S.cli.find(x=>ckey(x.nome)===ckey($('#eCli').value));if(c&&!$('#eCont').value.trim())$('#eCont').value=c.cont||''});
+
+/* ---------- etiquetas QR dos rolos ---------- */
+let QRF=null;
+async function qrLib(){if(QRF)return QRF;const m=await import('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm');QRF=m.default||m.qrcode||m;return QRF}
+const rollUrl=f=>location.origin+location.pathname+'#rolo='+f.id;
+function drawLabel(x,f,X,Y,W,H,qr){
+  x.fillStyle='#fff';x.fillRect(X,Y,W,H);x.strokeStyle='#bbb';x.lineWidth=2;x.setLineDash([10,8]);x.strokeRect(X+1,Y+1,W-2,H-2);x.setLineDash([]);
+  const pad=Math.round(H*.08),qs=H-2*pad,n=qr.getModuleCount(),m=qs/(n+2);
+  x.fillStyle='#000';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))x.fillRect(Math.floor(X+pad+m*(c+1)),Math.floor(Y+pad+m*(r+1)),Math.ceil(m),Math.ceil(m));
+  const tx=X+pad+qs+pad,tw=W-(tx-X)-pad,F=(s,w=400)=>`${w} ${s}px Archivo, system-ui, sans-serif`;
+  const hex=hexOk(f.hex)?f.hex:'#888888';x.fillStyle=hex;x.fillRect(tx,Y+pad,tw,Math.round(H*.09));x.strokeStyle='#999';x.lineWidth=1;x.strokeRect(tx,Y+pad,tw,Math.round(H*.09));
+  let y=Y+pad+Math.round(H*.09)+Math.round(H*.17);
+  const t=(s,sz,w,c)=>{x.font=F(sz,w);x.fillStyle=c||'#111';let v=String(s||'');while(v.length>1&&x.measureText(v).width>tw)v=v.slice(0,-2)+'…';x.fillText(v,tx,y);y+=Math.round(sz*1.3)};
+  t(f.code,Math.round(H*.17),800);t([f.cor,f.mat].filter(Boolean).join(' · '),Math.round(H*.09),700);t([f.marca,num(f.peso)?gr(num(f.peso)):''].filter(Boolean).join(' · '),Math.round(H*.075),400,'#444');
+  if(f.tb||f.tm)t(`Bico ${f.tb||'?'}°C · mesa ${f.tm||'?'}°C`,Math.round(H*.07),400,'#444');
+}
+async function qrLabels(L,el){
+  let q;try{q=await qrLib()}catch(e){el.textContent='Não consegui carregar o gerador de QR. Confira a internet e tente de novo.';return}
+  try{await document.fonts?.load('800 40px Archivo')}catch(e){}
+  const one=L.length===1,cols=one?1:2,LW=one?1000:590,LH=one?420:250,gap=one?0:20,P=one?0:30,rows=one?1:7,per=cols*rows,pages=[];
+  for(let i=0;i<L.length;i+=per){const cv=document.createElement('canvas');cv.width=one?LW:1240;cv.height=one?LH:1754;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);
+    L.slice(i,i+per).forEach((f,k)=>{const qr=q(0,'M');qr.addData(rollUrl(f));qr.make();drawLabel(x,f,P+(k%cols)*(LW+gap),P+Math.floor(k/cols)*(LH+gap),LW,LH,qr)});pages.push(cv)}
+  const parts=[];for(const cv of pages)parts.push({j:new Uint8Array(await(await cvBlob(cv,'image/jpeg',.95)).arrayBuffer()),w:cv.width,h:cv.height});
+  offerFile((one?'etiqueta-rolo-'+L[0].code:'etiquetas-rolos-'+today())+'.pdf',multiPdf(parts),el);
+}
+function multiPdf(P){
+  const enc=new TextEncoder(),parts=[],off=[];let len=0;const add=b=>{if(typeof b==='string')b=enc.encode(b);parts.push(b);len+=b.length};
+  const obj=(n,...b)=>{off[n]=len;add(n+' 0 obj\n');b.forEach(add);add('\nendobj\n')};
+  const N=P.length,kids=P.map((_,i)=>(3+i*3)+' 0 R').join(' ');add('%PDF-1.4\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,`<< /Type /Pages /Kids [${kids}] /Count ${N} >>`);
+  P.forEach((p,i)=>{const b=3+i*3,pw=595.28,ph=Math.round(pw*p.h/p.w*100)/100,cs=`q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;
+    obj(b,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 ${b+1} 0 R >> >> /Contents ${b+2} 0 R >>`);
+    obj(b+1,`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.j.length} >>\nstream\n`,p.j,'\nendstream');
+    obj(b+2,`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`)});
+  const T=3+N*3,xr=len;add(`xref\n0 ${T}\n0000000000 65535 f \n`+Array.from({length:T-1},(_,i)=>String(off[i+1]).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${T} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+const toastEl={set textContent(t){toast(t)}};
+$('#bQrFil').addEventListener('click',()=>{if(editFil)qrLabels([editFil],toastEl)});
+$('#bQrAll').addEventListener('click',()=>{const L=[...S.fil].filter(f=>restOf(f)>0).sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+  if(!L.length)return toast('Cadastre um rolo primeiro. Depois cada rolo ganha uma etiqueta.');qrLabels(L,toastEl)});
+
 /* ---------- ideias (catálogo do que imprimir depois) ---------- */
 // idea: {id,nome,plat,cat,link,pri,fotos:[ids],min,g,mat,cores,ams,prt,obs,criado}
 const PRI={logo:'Logo',talvez:'Talvez',dia:'Um dia'},PRI_ORD={logo:0,talvez:1,dia:2};
@@ -1900,10 +2014,12 @@ addEventListener('hashchange',()=>{if(location.hash==='#ideias')renderIdePrice()
 function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=!undo;u.onclick=async()=>{u.hidden=true;$('#toast').classList.remove('on');await undo()};$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),6000)}
 
 /* ---------- views ---------- */
-const VIEWS=['estoque','pedidos','impressoes','pecas','ideias','vendas','impressoras','custos','acesso'];
-function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
-addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route()});
-function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc();renderIdeas();renderPeds();renderBkNag()}
+const VIEWS=['estoque','pedidos','impressoes','pecas','ideias','vendas','clientes','impressoras','custos','acesso'];
+let pendRolo=null;
+function tryRolo(){if(!pendRolo||!filById(pendRolo))return;const id=pendRolo;pendRolo=null;openFil(id)}
+function route(){const mR=location.hash.match(/^#rolo=([\w-]+)/);if(mR){pendRolo=mR[1];history.replaceState(null,'','#estoque')}const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
+addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route();tryRolo()});
+function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc();renderIdeas();renderPeds();renderClis();renderBkNag();tryRolo()}
 
 /* ---------- Firebase mode (outside Claude) ---------- */
 async function startFirebase(){
@@ -1981,7 +2097,7 @@ function accListen(F,db,mine){
 
 /* ---------- boot ---------- */
 store=local;
-route();fillCfg();resetImp();resetVen();openPrt(null,false);resetIde();resetPed();renderAll();
+route();fillCfg();resetImp();resetVen();openPrt(null,false);resetIde();resetPed();resetCli();renderAll();
 (async()=>{
   const cl=window.claude;
   if(!cl?.use){
