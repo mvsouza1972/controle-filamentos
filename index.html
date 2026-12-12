@@ -135,6 +135,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .thumb .stk.z{background:var(--bg);color:var(--mut);border:1px solid var(--line)}
 .cb{padding:12px 14px;display:grid;gap:4px}
 .cb .row{justify-content:space-between}
+.nag{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0 0;padding:12px 16px;border:1.5px solid var(--acc);border-radius:12px;background:var(--soft);font-size:15px}
+.nag .sp{flex:1}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid var(--line);vertical-align:-1px;margin-right:6px}
 /* orders */
 .pst{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft);white-space:nowrap}
 .pst.late{background:var(--bad);color:#fff}
@@ -210,6 +213,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 </div></header>
 
 <main>
+<div class="wrap" id="bkNag" hidden><div class="nag"><span id="bkNagT"></span><span class="sp"></span><button type="button" class="pri sm" id="bkNagGo">Baixar backup agora</button><button type="button" class="ghost sm" id="bkNagLater">Depois</button></div></div>
 <!-- ESTOQUE -->
 <section class="band" id="v-estoque"><div class="wrap">
   <div class="mats" id="mats"></div>
@@ -337,11 +341,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <h2>Relatório de vendas</h2>
     <div class="row" style="margin-top:12px"><label style="flex:0 1 220px">Período<select id="vPer"><option value="m">Este mês</option><option value="pm">Mês passado</option><option value="y">Este ano</option><option value="all">Tudo</option></select></label></div>
     <div class="kpis" id="venKpis" style="margin-top:16px"></div>
+    <div class="panel" id="venFixW" style="margin-top:20px" hidden><h3>Contas fixas no período</h3><div class="brk" id="venFix" style="margin-top:10px"></div><p class="note" style="margin:10px 0 0">As contas fixas são os custos “por mês” e “por hora” da aba Custos (aluguel, internet, software…). Cada peça vendida já paga uma parte delas pelas horas de máquina.</p></div>
     <div class="reps">
       <div><h3>Por mês</h3><div class="meta">Faturamento (preto) e lucro (laranja)</div><div class="bars" id="rMes"></div></div>
       <div><h3>Por cliente</h3><div class="bars" id="rCli"></div></div>
       <div><h3>Por canal</h3><div class="bars" id="rCanal"></div></div>
       <div><h3>Peças mais vendidas</h3><div class="bars" id="rProd"></div></div>
+      <div><h3>Filamento usado por material</h3><div class="meta">Gramas nas peças do período, falhas incluídas</div><div class="bars" id="rMat"></div></div>
+      <div><h3>Cores mais usadas</h3><div class="meta">Gramas por cor no período</div><div class="bars" id="rCor"></div></div>
     </div>
     <div class="row"><h3>Vendas</h3><span class="sp"></span><label style="flex:0 1 240px">Buscar<input id="qVen" type="search" placeholder="Peça, cliente, canal"></label></div>
     <div class="scroll" style="margin-top:12px"><table class="stack" id="tVen"><thead><tr><th>Data</th><th>Peça</th><th>Cliente</th><th class="n">Qtd</th><th class="n">Receita</th><th class="n">Lucro</th><th>Situação</th><th></th></tr></thead><tbody></tbody></table></div>
@@ -1334,6 +1341,24 @@ function inPer(d){
   if(per==='y')return d.slice(0,4)===ym.slice(0,4);return true;
 }
 function barRows(ks,M,lab){const mx=Math.max(...ks.map(k=>M[k].v),1);return ks.map(k=>`<div class="br"><span>${esc(lab?lab(k):k)}</span><span class="t"><i style="width:${(M[k].v/mx*100).toFixed(1)}%"></i><u style="width:${(Math.max(0,M[k].l)/mx*100).toFixed(1)}%"></u></span><span class="v"><b>${brl(M[k].v)}</b><br><span class="${M[k].l>=0?'pos':'neg'}">${brl(M[k].l)}</span></span></div>`).join('')}
+function gbars(el,M,dots){const ks=Object.keys(M).sort((a,b)=>M[b].v-M[a].v).slice(0,8),mx=Math.max(...ks.map(k=>M[k].v),1);
+  el.innerHTML=ks.length?ks.map(k=>`<div class="br"><span>${dots&&M[k].hex?`<i class="dot" style="background:${esc(M[k].hex)}"></i>`:''}${esc(k)}</span><span class="t"><i style="width:${(M[k].v/mx*100).toFixed(1)}%"></i></span><span class="v"><b>${gr(M[k].v)}</b></span></div>`).join(''):'<div class="meta">Nenhuma peça no período.</div>'}
+// fixed monthly bills from Custos: "por mês" rows, and "por hora" rows times the month's machine hours
+function fixedMonth(){let t=0;const mh=monthlyHours();for(const o of S.cfg.outros||[]){const v=num(o.v);if(o.t==='mes')t+=v;else if(o.t==='hora')t+=v*mh}return t}
+function perMonths(){const per=$('#vPer').value;if(per==='m'||per==='pm')return 1;if(per==='y')return new Date().getMonth()+1;return 0}
+function renderStats(){
+  const mat={},cor={};
+  for(const p of S.imp){if(!inPer(p.data))continue;for(const pt of viewParts(p))for(const it of pt.itens||[]){const f=filById(it.fid),g=num(it.g);if(!g)continue;
+    const m=(f&&f.mat)||'Sem material',c=(f&&f.cor)||'Sem cor';(mat[m]=mat[m]||{v:0}).v+=g;cor[c]=cor[c]||{v:0,hex:f&&hexOk(f.hex)?f.hex:''};cor[c].v+=g}}
+  gbars($('#rMat'),mat);gbars($('#rCor'),cor,true);
+  const n=perMonths(),fm=fixedMonth();
+  $('#venFixW').hidden=!(n&&fm>0);if(!n||!fm)return;
+  const tot=fm*n,rate=fm/monthlyHours();let cov=0,luc=0;
+  for(const v of S.ven){if(!inPer(v.data))continue;luc+=vcalc(v).lucro;const p=impById(v.impId);if(!p)continue;const c=C(p);cov+=num(v.qtd)*(c.H/(c.q||1))*rate}
+  cov=Math.min(cov,tot);
+  $('#venFix').innerHTML=[['Contas fixas'+(n>1?` (${n} meses)`:''),brl(tot)],['Já pagas pelas peças vendidas',brl(cov)],[tot-cov>0.005?'Ainda falta cobrir':'Tudo coberto',brl(Math.max(0,tot-cov))],['Lucro das vendas depois das contas fixas',brl(luc-(tot-cov))]]
+    .map(r=>`<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('');
+}
 function bars(el,M){const ks=Object.keys(M).sort((a,b)=>M[b].v-M[a].v).slice(0,8);el.innerHTML=ks.length?barRows(ks,M):'<div class="meta">Sem vendas no período.</div>'}
 function renderVen(){
   const sel=$('#vImp');if(document.activeElement!==sel){const v=sel.value;sel.innerHTML=venImpOptions(v);sel.value=v}
@@ -1348,15 +1373,17 @@ function renderVen(){
   bars($('#rCli'),by.cli);bars($('#rCanal'),by.canal);bars($('#rProd'),by.prod);
   const M={};for(const v of S.ven){const k=(v.data||'').slice(0,7);if(!k)continue;const c=vcalc(v);M[k]=M[k]||{v:0,l:0};M[k].v+=c.rec;M[k].l+=c.lucro}
   const ks=Object.keys(M).sort().slice(-6);
+  renderStats();
   $('#rMes').innerHTML=ks.length?barRows(ks,M,k=>MN[+k.slice(5)-1]+'/'+k.slice(2,4)):'<div class="meta">Nenhuma venda registrada ainda.</div>';
   const q=$('#qVen').value.trim().toLowerCase();
   const L=[...S.ven].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0)).filter(v=>!q||[v.prod,v.cli,v.canal].join(' ').toLowerCase().includes(q));
-  $('#tVen tbody').innerHTML=L.length?L.map(v=>{const k=vcalc(v);return `<tr><td>${fdate(v.data)}</td><td><b>${esc(v.prod)}</b>${v.canal?`<div class="meta">${esc(v.canal)}</div>`:''}</td><td>${esc(v.cli||'')}</td><td class="n">${esc(v.qtd)}</td><td class="n">${brl(k.rec)}</td><td class="n ${k.lucro>=0?'pos':'neg'}">${brl(k.lucro)}</td><td>${v.pago===false?`<button type="button" class="ghost" data-pay="${esc(v.id)}"><span class="tag p">A receber</span></button>`:'<span class="tag">Pago</span>'}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-vedit="${esc(v.id)}">Editar</button><button type="button" class="ghost" data-vdel="${esc(v.id)}">Excluir</button></div></td></tr>`}).join('')
+  $('#tVen tbody').innerHTML=L.length?L.map(v=>{const k=vcalc(v);return `<tr><td>${fdate(v.data)}</td><td><b>${esc(v.prod)}</b>${v.canal?`<div class="meta">${esc(v.canal)}</div>`:''}</td><td>${esc(v.cli||'')}</td><td class="n">${esc(v.qtd)}</td><td class="n">${brl(k.rec)}</td><td class="n ${k.lucro>=0?'pos':'neg'}">${brl(k.lucro)}</td><td>${v.pago===false?`<button type="button" class="ghost" data-pay="${esc(v.id)}"><span class="tag p">A receber</span></button>`:'<span class="tag">Pago</span>'}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost sm" data-vrec="${esc(v.id)}">Recibo</button><button type="button" class="ghost" data-vedit="${esc(v.id)}">Editar</button><button type="button" class="ghost" data-vdel="${esc(v.id)}">Excluir</button></div></td></tr>`}).join('')
     :`<tr><td colspan="8" class="meta">${S.ven.length?'Nenhuma venda com essa busca.':'Nenhuma venda registrada ainda. Use o formulário acima ou o botão “Registrar venda” na galeria de peças.'}</td></tr>`;
 }
 $('#vPer').addEventListener('change',renderVen);$('#qVen').addEventListener('input',renderVen);
 $('#tVen').addEventListener('click',async e=>{
-  const ed=e.target.closest('[data-vedit]'),dl=e.target.closest('[data-vdel]'),pay=e.target.closest('[data-pay]');
+  const ed=e.target.closest('[data-vedit]'),dl=e.target.closest('[data-vdel]'),pay=e.target.closest('[data-pay]'),rc=e.target.closest('[data-vrec]');
+  if(rc){const v=S.ven.find(x=>x.id===rc.dataset.vrec);if(v)recibo(v);return}
   if(ed){resetVen(S.ven.find(v=>v.id===ed.dataset.vedit));$('#fVen').scrollIntoView({behavior:'smooth'})}
   if(dl){const v=S.ven.find(x=>x.id===dl.dataset.vdel);if(!v)return;await store.del('ven',v.id);if(editVen?.id===v.id)resetVen();toast('Venda excluída, peça voltou ao estoque',()=>store.put('ven',v))}
   if(pay){const v=S.ven.find(x=>x.id===pay.dataset.pay);if(v){await store.put('ven',{...v,pago:true});toast('Marcada como paga')}}
@@ -1386,7 +1413,7 @@ async function saveFile(name,text,type){
   if(downloads){try{await downloads.save({filename:name,data:new Blob([text],{type})});$('#bkMsg').textContent='Arquivo gerado: '+name;return}catch(e){}}
   try{await navigator.clipboard.writeText(text);$('#bkMsg').textContent='Download indisponível aqui: o conteúdo foi copiado para a área de transferência.'}catch(e){$('#bkMsg').textContent='Não foi possível gerar o arquivo.'}
 }
-$('#bExport').addEventListener('click',()=>saveFile('filamentos-backup-'+today()+'.json',JSON.stringify({v:3,...Object.fromEntries(KINDS.map(k=>[k,S[k]])),cfg:S.cfg},null,1),'application/json'));
+$('#bExport').addEventListener('click',()=>{markBackup();saveFile('filamentos-backup-'+today()+'.json',JSON.stringify({v:3,...Object.fromEntries(KINDS.map(k=>[k,S[k]])),cfg:S.cfg},null,1),'application/json')});
 $('#bCsv').addEventListener('click',()=>{
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',n=v=>(Math.round((v||0)*100)/100).toString().replace('.',',');
   const rows=[['Data','Peça','Cliente','Canal','Qtd','Preço/peça','Receita','Taxa plataforma','Impostos','Frete','Custo das peças','Lucro','Pago']];
@@ -1642,6 +1669,42 @@ $('#bOrcForm').addEventListener('click',()=>{const p=readImp();if(!p.nome)return
   const pv=$('#pvProd');openOrc(p,!fotoProd&&!pv.hidden?pv.src:'')});
 
 
+/* ---------- recibo da venda (PDF para o Marcus mandar) ---------- */
+function drawRec(v){
+  const W=1080,P=72,big=document.createElement('canvas');big.width=W;big.height=2400;const x=big.getContext('2d');
+  const F=(s,w=400)=>`${w} ${s}px Archivo, system-ui, sans-serif`,ink='#111',mut='#5d5d5d',acc='#ff5a1f',line='#dcdcdc';
+  const txt=(t,X,Y,f,c,al)=>{x.font=f;x.fillStyle=c;x.textAlign=al||'left';x.fillText(t,X,Y);x.textAlign='left'};
+  const k=vcalc(v),emp=S.cfg.orcEmp||'',cont=S.cfg.orcCont||'';
+  x.fillStyle='#fff';x.fillRect(0,0,W,big.height);x.fillStyle=ink;x.fillRect(0,0,W,14);
+  let y=P+34;txt(emp||'Recibo',P,y,F(32,800),ink);txt('Nº '+String(v.id||'').slice(-6).toUpperCase(),W-P,y,F(26),mut,'right');
+  y+=34;x.fillStyle=ink;x.fillRect(P,y,W-2*P,3);y+=80;
+  txt('Recibo',P,y,F(66,800),ink);y+=50;
+  x.font=F(30);for(const l of wrapTxt(x,`Recebi${v.cli?' de '+v.cli:''} o valor de ${brl(k.rec)} referente a:`,W-2*P)){y+=44;txt(l,P,y,F(30),ink)}y+=10;
+  const row=(a,b,bold)=>{y+=56;txt(a,P,y,F(30),mut);txt(b,W-P,y,F(32,bold?800:600),ink,'right');y+=20;x.fillStyle=line;x.fillRect(P,y,W-2*P,2)};
+  x.font=F(32,600);const nm=wrapTxt(x,v.prod||'Peça',W-2*P-260);row('Peça',nm[0]);for(const l of nm.slice(1)){y+=44;txt(l,W-P,y,F(32,600),ink,'right')}
+  row('Quantidade',num(v.qtd)+(num(v.qtd)>1?' peças':' peça'));row('Preço por peça',brl(num(v.unit)));
+  y+=90;txt('Total',P,y,F(36,700),ink);txt(brl(k.rec),W-P,y+8,F(84,800),acc,'right');y+=40;
+  row('Data',fdate(v.data));row('Pagamento',v.pago===false?'Pendente':'Recebido');if(v.canal)row('Canal',v.canal);
+  y+=110;x.fillStyle=ink;x.fillRect(W/2-260,y,520,2);y+=40;txt(emp||'Assinatura',W/2,y,F(28),mut,'center');
+  y+=70;x.fillStyle=ink;x.fillRect(P,y,W-2*P,3);y+=56;txt(cont||emp||'',P,y,F(30,700),ink);y+=P-10;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=Math.ceil(y);cv.getContext('2d').drawImage(big,0,0);return cv;
+}
+async function recibo(v){
+  try{await document.fonts?.load('800 40px Archivo')}catch(e){}
+  const cv=drawRec(v),j=new Uint8Array(await(await cvBlob(cv,'image/jpeg',.92)).arrayBuffer());
+  const nm='recibo-'+((v.cli||v.prod||'venda').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,30)||'venda')+'-'+(v.data||today())+'.pdf';
+  offerFile(nm,jpegPdf(j,cv.width,cv.height),{set textContent(t){toast(t)}});
+}
+/* ---------- lembrete de backup ---------- */
+function renderBkNag(){
+  const has=KINDS.some(k=>S[k].length),last=S.cfg.lastBk,d=last?daysTo(last):null,old=last?-d:null;
+  const show=cfgReady&&has&&(!last||old>=7)&&sessionStorage.getItem('bkLater')!==today();
+  $('#bkNag').hidden=!show;if(show)$('#bkNagT').textContent=last?`Seu último backup foi há ${old} dias. Baixe uma cópia para guardar.`:'Você ainda não baixou um backup dos seus dados. Leva um clique.';
+}
+async function markBackup(){if(!cfgReady&&store!==local)return;const c={...S.cfg,lastBk:today()};try{await store.cfg(c);S.cfg=c}catch(e){}renderBkNag()}
+$('#bkNagGo').addEventListener('click',()=>$('#bExport').click());
+$('#bkNagLater').addEventListener('click',()=>{sessionStorage.setItem('bkLater',today());renderBkNag()});
+
 /* ---------- toast ---------- */
 let tT=null;
 /* ---------- pedidos (encomendas com prazo) ---------- */
@@ -1840,7 +1903,7 @@ function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=
 const VIEWS=['estoque','pedidos','impressoes','pecas','ideias','vendas','impressoras','custos','acesso'];
 function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
 addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route()});
-function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc();renderIdeas();renderPeds()}
+function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc();renderIdeas();renderPeds();renderBkNag()}
 
 /* ---------- Firebase mode (outside Claude) ---------- */
 async function startFirebase(){
