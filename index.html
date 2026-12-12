@@ -23,9 +23,9 @@ pla/<id>  placa compartilhada (one print run holding several different pieces): 
            Its filament is deducted once, here. Pieces link to it with a part {tipo:"placa", pla, fr}; parts with fr "" split what the
            explicit fr values leave, equally.
 ven/<id>  venda: {data, impId (imp id or ""), prod (name), qtd, unit (price per piece), custoUnit (cost per piece),
-           tax (% platform), impo (% tax), frete (R$ seller-paid), canal, cli, pago:true|false, obs, criado}
+           taxR (R$ platform fee, whole sale; older docs: tax = % platform), impo (% tax), frete (R$ seller-paid), canal, cli, pago:true|false, obs, criado}
 acesso/<email> (only outside Claude, Firebase mode): {nome, papel:"dono"|"membro", criado}   fotos/<id> (Firebase mode): {d: data URL}
-cfg/main  {kwh, mao, prep, fal, emb, tax, impo, marg, minMat, w, imp, vida, man (default printer), outros:[{n, v, t:"hora"|"peca"|"mes"}],
+cfg/main  {kwh, mao, prep, fal, emb, taxOn (bool), taxFix (R$ platform fee per piece sold), impoOn (bool), impo, marg, minMat, w, imp, vida, man (default printer), outros:[{n, v, t:"hora"|"peca"|"mes"}],
            orcEmp, orcCont, orcPrazo, orcVal (quote defaults: business name, contact, delivery time, validity; all optional text)}
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -298,7 +298,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <div class="g2">
           <label>Canal<input id="vCanal" list="canais" placeholder="Shopee, Instagram, direto…"></label>
           <label>Cliente<input id="vCli" list="clis"></label>
-          <label>Taxa da plataforma %<input id="vTax" type="number" min="0" max="90" step="0.1"></label>
+          <label>Taxa da plataforma R$ (total da venda)<input id="vTax" type="number" min="0" step="0.01"></label>
           <label>Impostos %<input id="vImpo" type="number" min="0" max="90" step="0.1"></label>
           <label>Frete ou custo seu R$<input id="vFrete" type="number" min="0" step="0.01" value="0"></label>
           <div class="chk"><input type="checkbox" id="vPago" checked><label for="vPago" style="display:inline">Pagamento recebido</label></div>
@@ -393,7 +393,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <fieldset><legend>Perdas, embalagem e venda</legend><div class="g3">
         <label>Taxa de falhas %<input id="cFal" type="number" min="0" max="100" step="0.1"></label>
         <label>Embalagem R$/peça<input id="cEmb" type="number" min="0" step="0.01"></label>
-        <label>Taxa da plataforma %<input id="cTax" type="number" min="0" max="90" step="0.1"></label>
+        <label>Cobrar taxa da plataforma?<select id="cTaxOn"><option value="nao">Não</option><option value="sim">Sim</option></select></label>
+        <label>Taxa da plataforma R$ por peça vendida<input id="cTaxFix" type="number" min="0" step="0.01" placeholder="Ex.: 4 na Shopee"></label>
+        <label>Cobrar imposto?<select id="cImpoOn"><option value="sim">Sim</option><option value="nao">Não</option></select></label>
         <label>Impostos %<input id="cImpo" type="number" min="0" max="90" step="0.1"></label>
         <label>Margem de lucro padrão %<input id="cMarg" type="number" min="0" max="95" step="0.1"></label>
         <label>Avisar material abaixo de (g)<input id="cMin" type="number" min="0" step="50"></label>
@@ -424,7 +426,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <li><b>Trabalho</b>: minutos de montagem ÷ 60 × valor/hora.</li>
         <li><b>Outros</b>: por hora × horas de máquina, por peça × quantidade, mensal ÷ horas de uso no mês.</li>
         <li><b>Falhas</b>: soma acima × taxa de falhas.</li>
-        <li><b>Preço</b>: custo ÷ (1 − taxa − impostos − margem).</li>
+        <li><b>Preço</b>: (custo + taxa fixa da plataforma) ÷ (1 − impostos − margem). Taxa e imposto só entram quando marcados como Sim.</li>
         <li><b>Lucro da venda</b>: receita − taxa − impostos − frete − custo das peças.</li>
       </ol>
       <fieldset><legend>Backup</legend>
@@ -613,7 +615,7 @@ const MN=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez
 const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
 
 const PAL=[['Preto','#1b1b1b'],['Branco','#f4f4f2'],['Cinza','#8a8d91'],['Prata','#c0c4c8'],['Vermelho','#d71920'],['Laranja','#ff6a13'],['Amarelo','#ffd100'],['Verde','#00a650'],['Verde-oliva','#6b7a3a'],['Azul','#0057b8'],['Azul-claro','#5bc2e7'],['Azul-marinho','#1f2a56'],['Roxo','#6d3fa0'],['Rosa','#f49ac1'],['Magenta','#d0127a'],['Marrom','#6b4226'],['Bege','#d9c3a0'],['Dourado','#c9a227'],['Cobre','#b56a3b'],['Natural','#e9e4d4'],['Transparente','#dfe9ec'],['Madeira','#a47449']];
-const DEF={w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,impo:6,marg:40,minMat:500,outros:[]};
+const DEF={w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,taxOn:false,taxFix:0,impoOn:true,impo:6,marg:40,minMat:500,outros:[]};
 const KINDS=['fil','prt','ace','pla','imp','ven'];
 
 let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],cfg:{...DEF}};
@@ -705,14 +707,18 @@ function calc(p,cfg){
   const emb=p.sit==='falha'?0:num(cfg.emb)*q,ext=num(p.extra);
   const sub=fil+ene+maq+ace+mao+out+emb+ext,falha=sub*num(cfg.fal)/100,custo=sub+falha;
   const marg=p.marg===''||p.marg==null?num(cfg.marg):num(p.marg);
-  const div=1-(num(cfg.tax)+num(cfg.impo)+marg)/100;
-  const sug=div>0.05?custo/div:custo*(1+marg/100);
+  const fee=platFee(cfg)*q,imp=impoPct(cfg);
+  const div=1-(imp+marg)/100;
+  const sug=div>0.05?(custo+fee)/div:(custo+fee)*(1+marg/100);
   const preco=num(p.real)>0?num(p.real):sug;
-  const taxas=preco*(num(cfg.tax)+num(cfg.impo))/100,lucro=preco-custo-taxas;
+  const taxas=fee+preco*imp/100,lucro=preco-custo-taxas;
   return{fil,ene,maq,ace,mao,out,emb,ext,falha,custo,sug,preco,taxas,lucro,marg,q,H,maxMin,by:Object.values(by),unitCusto:custo/q,unitPreco:preco/q};
 }
 const C=p=>calc(p);
-function vcalc(v){const rec=num(v.qtd)*num(v.unit),tx=rec*num(v.tax)/100,im=rec*num(v.impo)/100,cu=num(v.qtd)*num(v.custoUnit),fr=num(v.frete);return{rec,tx,im,cu,fr,lucro:rec-tx-im-cu-fr}}
+// platform fee: fixed R$ per piece sold, only when switched on; tax %: only when switched on
+function platFee(cfg){cfg=cfg||S.cfg;return cfg.taxOn?num(cfg.taxFix):0}
+function impoPct(cfg){cfg=cfg||S.cfg;return cfg.impoOn===false?0:num(cfg.impo)}
+function vcalc(v){const rec=num(v.qtd)*num(v.unit),tx=v.taxR!=null?num(v.taxR):rec*num(v.tax)/100,im=rec*num(v.impo)/100,cu=num(v.qtd)*num(v.custoUnit),fr=num(v.frete);return{rec,tx,im,cu,fr,lucro:rec-tx-im-cu-fr}}
 
 /* ---------- header ---------- */
 function renderKpis(){
@@ -861,11 +867,14 @@ const OCR=`Você recebe a foto ou captura de tela de um fatiador de impressão 3
 Extraia: tempo total de impressão em minutos; filamento total em gramas; a lista de filamentos com gramas e cor de cada um, se aparecer; e o nome do arquivo/peça, se aparecer.
 Responda somente com JSON no formato {"tempo_min": number|null, "gramas_total": number|null, "filamentos": [{"cor": string, "gramas": number}], "nome": string|null}.
 Use ponto como separador decimal. Se um valor não estiver legível, use null.`;
-async function shrink(file,max=1600){
+async function shrink(file,max=1600,q=.85){
   try{const bmp=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-    return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.85))}catch(e){return file}
+    return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',q))}catch(e){return file}
 }
-async function upload(b){if(!assets)return '';try{return (await assets.upload(b)).id}catch(e){return ''}}
+// finished-piece photos: small JPEG, about 100 KB, enough for the gallery
+const PHOTO_SMALL=[[800,.7],[700,.6],[600,.55],[480,.5]],PHOTO_MAX=100000;
+async function compressPhoto(file){let b=file;for(const[mx,q]of PHOTO_SMALL){b=await shrink(file,mx,q);if(b.size<=PHOTO_MAX)break}return b}
+async function upload(b,ladder){if(!assets)return '';try{return (await assets.upload(b,ladder)).id}catch(e){return ''}}
 let fotoProd='';
 function showPv(img,id,localUrl){const u=localUrl||blob(id);img.hidden=!u;if(u)img.src=u}
 
@@ -993,7 +1002,7 @@ $('#fImp').addEventListener('submit',async e=>{
 });
 $('#iProd').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;showPv($('#pvProd'),'',URL.createObjectURL(f));
   if(!assets){$('#msgProd').textContent='Não é possível guardar fotos neste modo.';return}
-  $('#msgProd').textContent='Enviando foto…';const id=await upload(await shrink(f));if(id){fotoProd=id;$('#msgProd').textContent='Foto guardada.'}else $('#msgProd').textContent='Não foi possível guardar a foto.'});
+  $('#msgProd').textContent='Enviando foto…';const id=await upload(await compressPhoto(f),PHOTO_SMALL);if(id){fotoProd=id;$('#msgProd').textContent='Foto guardada.'}else $('#msgProd').textContent='Não foi possível guardar a foto.'});
 $('#parts').addEventListener('change',async e=>{
   const inp=e.target.closest('.pTela');if(!inp)return;const file=inp.files[0];inp.value='';if(!file)return;
   const part=inp.closest('.part'),msg=part.querySelector('.pMsg'),pv=part.querySelector('.pPv');
@@ -1152,11 +1161,11 @@ function venImpOptions(sel){
 }
 function resetVen(v,impId){
   editVen=v||null;
-  v=v||{data:today(),qtd:1,impId:impId||'',tax:S.cfg.tax,impo:S.cfg.impo,frete:0,pago:true};
+  v=v||{data:today(),qtd:1,impId:impId||'',taxR:platFee(),impo:impoPct(),frete:0,pago:true};
   $('#vImp').innerHTML=venImpOptions(v.impId);$('#vImp').value=v.impId||'';
   $('#vProd').value=v.prod||'';$('#vData').value=v.data||today();$('#vQtd').value=v.qtd||1;
   $('#vUnit').value=v.unit??'';$('#vCusto').value=v.custoUnit??'';$('#vCanal').value=v.canal||'';$('#vCli').value=v.cli||'';
-  $('#vTax').value=v.tax??'';$('#vImpo').value=v.impo??'';$('#vFrete').value=v.frete??0;$('#vPago').checked=v.pago!==false;$('#vObs').value=v.obs||'';
+  $('#vTax').value=v.taxR!=null?v.taxR:(v.tax?Math.round(num(v.unit)*num(v.qtd)*num(v.tax))/100:0);$('#vTax').dataset.auto=editVen?'':'1';$('#vImpo').value=v.impo??'';$('#vFrete').value=v.frete??0;$('#vPago').checked=v.pago!==false;$('#vObs').value=v.obs||'';
   $('#venTitle').textContent=editVen?'Editar venda':'Registrar venda';$('#venErr').textContent='';
   if(!editVen&&v.impId)fillFromImp(true);
   $('#wProd').hidden=!!$('#vImp').value;renderVenCalc();
@@ -1171,7 +1180,7 @@ $('#vImp').addEventListener('change',()=>{fillFromImp(true);renderVenCalc()});
 function readVen(){
   const p=impById($('#vImp').value);
   return{...(editVen||{}),id:editVen?.id||uid(),data:$('#vData').value,impId:p?p.id:'',prod:p?p.nome:$('#vProd').value.trim(),qtd:Math.max(1,num($('#vQtd').value)||1),
-    unit:num($('#vUnit').value),custoUnit:num($('#vCusto').value),tax:num($('#vTax').value),impo:num($('#vImpo').value),frete:num($('#vFrete').value),
+    unit:num($('#vUnit').value),custoUnit:num($('#vCusto').value),taxR:num($('#vTax').value),impo:num($('#vImpo').value),frete:num($('#vFrete').value),
     canal:$('#vCanal').value.trim(),cli:$('#vCli').value.trim(),pago:$('#vPago').checked,obs:$('#vObs').value.trim(),criado:editVen?.criado||Date.now()};
 }
 function renderVenCalc(){
@@ -1182,7 +1191,7 @@ function renderVenCalc(){
     `<div class="price"><div class="meta">Lucro desta venda</div><div class="big" style="color:${k.lucro>=0?'var(--acc)':'var(--bad)'}">${brl(k.lucro)}</div><div class="meta">${pct(k.rec?k.lucro/k.rec*100:0)} da receita</div></div>`+
     (p&&v.qtd>av?`<p class="err">Só há ${av} peça(s) disponível(is) desse registro.</p>`:'');
 }
-$('#fVen').addEventListener('input',renderVenCalc);$('#fVen').addEventListener('change',renderVenCalc);
+$('#fVen').addEventListener('input',e=>{if(e.target.id==='vTax')delete e.target.dataset.auto;else if(e.target.id==='vQtd'&&$('#vTax').dataset.auto)$('#vTax').value=platFee()*Math.max(1,num(e.target.value)||1);renderVenCalc()});$('#fVen').addEventListener('change',renderVenCalc);
 $('#bVenReset').addEventListener('click',()=>resetVen());
 $('#fVen').addEventListener('submit',async e=>{
   e.preventDefault();const v=readVen();
@@ -1227,18 +1236,20 @@ $('#tVen').addEventListener('click',async e=>{
 });
 
 /* ---------- custos ---------- */
-const CF={kwh:'cKwh',mao:'cMao',prep:'cPrep',fal:'cFal',emb:'cEmb',tax:'cTax',impo:'cImpo',marg:'cMarg',minMat:'cMin',w:'cW',imp:'cImp',vida:'cVida',man:'cMan'};
+const CF={kwh:'cKwh',mao:'cMao',prep:'cPrep',fal:'cFal',emb:'cEmb',taxFix:'cTaxFix',impo:'cImpo',marg:'cMarg',minMat:'cMin',w:'cW',imp:'cImp',vida:'cVida',man:'cMan'};
 function otherRow(o){return `<div class="item" style="grid-template-columns:minmax(0,1fr) 100px 120px 44px"><label>Custo<input class="oN" value="${esc(o.n||'')}" placeholder="Ex.: Aluguel"></label><label>R$<input class="oV" type="number" min="0" step="0.01" value="${esc(o.v??'')}"></label><label>Como<select class="oT"><option value="hora"${o.t==='hora'?' selected':''}>por hora</option><option value="peca"${o.t==='peca'?' selected':''}>por peça</option><option value="mes"${o.t==='mes'?' selected':''}>por mês</option></select></label><button type="button" class="ghost oDel" aria-label="Remover custo">✕</button></div>`}
 function fillCfg(){
   if($('#fCfg').contains(document.activeElement))return;
   for(const[k,el]of Object.entries(CF))$('#'+el).value=S.cfg[k]??'';
+  $('#cTaxOn').value=S.cfg.taxOn?'sim':'nao';$('#cImpoOn').value=S.cfg.impoOn===false?'nao':'sim';cfgToggles();
   $('#others').innerHTML=(S.cfg.outros||[]).map(otherRow).join('');
   $('#cfgMsg').textContent=`Custos mensais rateados por ${Math.round(monthlyHours())} h de máquina/mês (média dos últimos 90 dias).`;
 }
 let cfgT=null,cfgBusy=false;
-function readCfg(){const c={...S.cfg};for(const[k,el]of Object.entries(CF))c[k]=num($('#'+el).value);c.outros=$$('#others .item').map(r=>({n:r.querySelector('.oN').value.trim(),v:num(r.querySelector('.oV').value),t:r.querySelector('.oT').value}));return c}
+function cfgToggles(){$('#cTaxFix').disabled=$('#cTaxOn').value!=='sim';$('#cImpo').disabled=$('#cImpoOn').value!=='sim'}
+function readCfg(){const c={...S.cfg};for(const[k,el]of Object.entries(CF))c[k]=num($('#'+el).value);c.taxOn=$('#cTaxOn').value==='sim';c.impoOn=$('#cImpoOn').value==='sim';c.outros=$$('#others .item').map(r=>({n:r.querySelector('.oN').value.trim(),v:num(r.querySelector('.oV').value),t:r.querySelector('.oT').value}));return c}
 function saveCfgSoon(){clearTimeout(cfgT);cfgT=setTimeout(async()=>{if(cfgBusy)return saveCfgSoon();cfgBusy=true;const c=readCfg();try{await store.cfg(c);S.cfg=c;$('#cfgMsg').textContent='Custos salvos.';renderAll()}catch(e){$('#cfgMsg').textContent='Não foi possível salvar os custos.'}cfgBusy=false},700)}
-$('#fCfg').addEventListener('input',saveCfgSoon);$('#fCfg').addEventListener('change',saveCfgSoon);
+$('#fCfg').addEventListener('input',saveCfgSoon);$('#fCfg').addEventListener('change',()=>{cfgToggles();saveCfgSoon()});
 $('#fCfg').addEventListener('submit',e=>e.preventDefault());
 $('#bAddOther').addEventListener('click',()=>{$('#others').insertAdjacentHTML('beforeend',otherRow({t:'mes'}));$('#others .item:last-child .oN').focus()});
 $('#others').addEventListener('click',e=>{if(e.target.closest('.oDel')){e.target.closest('.item').remove();saveCfgSoon()}});
@@ -1559,8 +1570,9 @@ function fbStore(F,db){
   };
 }
 function fbAssets(F,db){
-  return{async upload(b){
-    let url='';for(const [mx,q] of [[1280,.75],[1000,.65],[800,.55]]){const r=await shrink(b,mx);const sm=await new Promise(res=>{const c=document.createElement('canvas');createImageBitmap(r).then(bm=>{c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);res(c.toDataURL('image/jpeg',q))}).catch(()=>res(''))});url=sm;if(sm&&sm.length<900000)break}
+  return{async upload(b,ladder){
+    const small=!!ladder,lim=small?Math.ceil(PHOTO_MAX*4/3)+30:900000;
+    let url='';for(const [mx,q] of ladder||[[1280,.75],[1000,.65],[800,.55]]){const r=await shrink(b,mx);const sm=await new Promise(res=>{const c=document.createElement('canvas');createImageBitmap(r).then(bm=>{c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);res(c.toDataURL('image/jpeg',q))}).catch(()=>res(''))});url=sm;if(sm&&sm.length<lim)break}
     if(!url||url.length>=1000000)throw{code:'too_big'};
     const id='fb_'+uid();await F.setDoc(F.doc(db,'fotos',id),{d:url,criado:Date.now()});FOTO[id]=url;return{id};
   }};
