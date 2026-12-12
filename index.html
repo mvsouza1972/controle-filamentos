@@ -4,17 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Controle de filamentos</title>
-<meta name="claude:search" content="App para controlar o estoque de rolos de filamento de impressão 3D, registrar impressões com foto da peça e da tela do fatiador, precificar e controlar vendas. Cada rolo tem código de 4 dígitos, cor, peso, marca, fornecedor, preço e dados técnicos; cada impressão desconta os gramas e calcula custo, preço e lucro; cada venda baixa a peça do estoque e soma faturamento e lucro. Parece um inventário com carretéis coloridos, uma galeria de peças e um caixa de vendas.">
+<meta name="claude:search" content="App para controlar o estoque de filamento e acessórios de impressão 3D, cadastrar impressoras, registrar peças multipartes feitas em várias impressoras, precificar e controlar vendas. Cada parte da peça tem sua impressora, rolos, tempo e foto da tela do fatiador; a peça soma tudo com acessórios como correntes e ímãs e calcula custo, preço e lucro. Parece um inventário com carretéis coloridos, uma galeria de peças e um caixa de vendas.">
 <!--
-DATA MODEL (db, root collections, owner only). Amounts in BRL, weights in grams, dates "YYYY-MM-DD".
+DATA MODEL (db, root collections, owner only). Amounts in BRL, weights in grams, dates "YYYY-MM-DD", ids are free strings.
 fil/<id>  rolo: {code:"0001" (4 digits, unique), cor, hex:"#rrggbb", mat, peso, usado (g used before registering), preco, marca, forn, data,
            vaz (mm³/s), flu (flow ratio), tb (°C nozzle), tm (°C bed), pa, dia, fan, sec, obs, criado (ms)}
-imp/<id>  impressão: {nome, data, cli, qtd (pieces), sit:"ok"|"falha", min (print minutes), prep (labor minutes),
-           itens:[{fid:<fil id>, g}], extra (R$), marg ("" = default %), real ("" or price charged), obs,
-           fotoProd, fotoTela (asset ids), criado (ms)}   Stock left on a roll = peso - usado - sum of itens.g.
+prt/<id>  impressora: {nome, modelo, tipo:"mono"|"multi", w (watts), preco, vida (hours), man (R$/hour), hIni (hours before registering),
+           data, ativa:true|false, obs, criado}
+ace/<id>  acessório: {nome, cat, qtd (units bought), preco (total paid for qtd), forn, data, obs, criado}  unit cost = preco/qtd
+imp/<id>  peça (job): {nome, data, cli, qtd (finished pieces), sit:"ok"|"falha", prep (labor minutes),
+           partes:[{nome, prt:<prt id or "">, min (print minutes), itens:[{fid:<fil id>, g}], foto (asset id)}
+                   or {tipo:"placa", nome, pla:<pla id>, fr:"" or % of that plate for this piece}],
+           aces:[{aid:<ace id>, q (units per finished piece)}], extra (R$), marg ("" = default %), real ("" or total price agreed),
+           obs, fotoProd (asset id), min (sum of partes.min), criado}
+           Older docs may have itens/min at top level instead of partes: treat as one part with no printer.
+           Roll left = peso - usado - all part itens g. Accessories used = q × qtd (not for sit "falha").
+pla/<id>  placa compartilhada (one print run holding several different pieces): {nome, data, prt, min, itens:[{fid, g}], foto, obs, criado}
+           Its filament is deducted once, here. Pieces link to it with a part {tipo:"placa", pla, fr}; parts with fr "" split what the
+           explicit fr values leave, equally.
 ven/<id>  venda: {data, impId (imp id or ""), prod (name), qtd, unit (price per piece), custoUnit (cost per piece),
-           tax (% platform), impo (% tax), frete (R$ seller-paid extra), canal, cli, pago:true|false, obs, criado (ms)}
-cfg/main  {w, kwh, imp, vida, man, mao, prep, fal, emb, tax, impo, marg, minMat, outros:[{n, v, t:"hora"|"peca"|"mes"}]}
+           tax (% platform), impo (% tax), frete (R$ seller-paid), canal, cli, pago:true|false, obs, criado}
+cfg/main  {kwh, mao, prep, fal, emb, tax, impo, marg, minMat, w, imp, vida, man (default printer), outros:[{n, v, t:"hora"|"peca"|"mes"}]}
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
@@ -47,7 +57,7 @@ button,.btn{font:inherit;font-weight:700;min-height:44px;padding:8px 16px;border
 button.pri{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
 button.ghost{border-color:transparent;background:transparent;text-decoration:underline;padding-inline:8px}
 button.dan{color:var(--bad);border-color:var(--bad)}
-button:disabled{opacity:.5;cursor:default}
+.btn.sm,button.sm{min-height:40px;padding:6px 12px;font-size:14px}
 label{display:grid;gap:4px;font-size:14px;font-weight:600}
 input,select,textarea{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
 textarea{min-height:70px}
@@ -79,11 +89,19 @@ legend{font-weight:800;font-stretch:112%;padding-right:10px;font-size:17px}
 .bar.low i{background:var(--acc)}
 .low .code::after{content:" baixo";font-size:13px;color:var(--acc);font-stretch:100%;vertical-align:middle}
 .empty{border:2px dashed var(--line);border-radius:14px;padding:32px;text-align:center;color:var(--mut)}
-.split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:28px;align-items:start}
+.split{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:28px;align-items:start}
 @media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:901px){.sticky{position:sticky;top:16px}}
 .panel{background:var(--soft);border-radius:14px;padding:18px}
 .items{display:grid;gap:8px}
-.item{display:grid;grid-template-columns:minmax(0,1fr) 110px 44px;gap:8px;align-items:end}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 100px 44px;gap:8px;align-items:end}
+.part{border:1.5px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px;background:var(--bg)}
+.part+.part{margin-top:12px}
+.part .ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.part .ph img{height:64px;width:auto;border-radius:6px}
+.phead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;align-items:end}
+@media(max-width:520px){.phead{grid-template-columns:minmax(0,1fr) 44px}.phead .pPrtL{grid-column:1/-1;grid-row:2}}
+.pnum{font-weight:800;font-stretch:112%}
 .dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid var(--line);vertical-align:-2px;margin-right:6px}
 .brk{display:grid;gap:6px}
 .brk div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;font-size:15px}
@@ -91,10 +109,8 @@ legend{font-weight:800;font-stretch:112%;padding-right:10px;font-size:17px}
 .brk .b i{display:block;height:100%;background:var(--ink)}
 .price{border-top:2px solid var(--ink);margin-top:12px;padding-top:12px;display:grid;gap:4px}
 .big{font-size:clamp(30px,5vw,44px);font-weight:800;font-stretch:112%;color:var(--acc);line-height:1.1}
-.photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
-.ph{border:2px dashed var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;align-content:start}
-.ph img{border-radius:8px;max-height:160px;object-fit:cover;width:100%}
-@media(max-width:520px){.photos{grid-template-columns:minmax(0,1fr)}}
+.prodph{border:2px dashed var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.prodph img{height:90px;border-radius:8px}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:8px;border-bottom:2px solid var(--ink)}
@@ -108,7 +124,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .br .t u{position:absolute;inset:0 auto 0 0;background:var(--acc);text-decoration:none}
 .br .v{text-align:right}
 .reps{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px;margin-top:8px}
-/* gallery */
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .card{border:1.5px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg);display:grid;grid-template-rows:auto 1fr;cursor:pointer;text-align:left;font:inherit;color:inherit;padding:0}
 .card:hover{border-color:var(--ink)}
@@ -118,6 +133,18 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .thumb .stk.z{background:var(--bg);color:var(--mut);border:1px solid var(--line)}
 .cb{padding:12px 14px;display:grid;gap:4px}
 .cb .row{justify-content:space-between}
+/* printers */
+.prts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.prt{border:1.5px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:10px;text-align:left;font:inherit;color:inherit;background:var(--bg);cursor:pointer}
+.prt:hover{border-color:var(--ink)}
+.prt svg{width:100%;max-width:150px;height:auto}
+.prt.off{opacity:.6}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font-size:14px}
+.stats b{display:block;font-size:18px;font-stretch:112%}
+.aces{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.ace{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:6px;text-align:left;font:inherit;color:inherit;background:var(--bg);cursor:pointer}
+.ace:hover{border-color:var(--ink)}
+.ace.low{border-color:var(--acc)}
 .ov{position:fixed;inset:0;background:rgb(0 0 0/.5);display:none;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;z-index:20}
 .ov.on{display:flex}
 .dlg{background:var(--bg);border-radius:16px;max-width:820px;width:100%;padding:clamp(16px,3vw,28px);margin:auto 0}
@@ -147,6 +174,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <a href="#impressoes">Impressões</a>
     <a href="#pecas">Peças</a>
     <a href="#vendas">Vendas</a>
+    <a href="#impressoras">Impressoras</a>
     <a href="#custos">Custos e margem</a>
   </nav>
 </div></header>
@@ -161,70 +189,74 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <button class="pri" id="bNewFil">Cadastrar rolo</button>
   </div>
   <div class="spools" id="spools"></div>
+  <div style="margin-top:48px">
+    <div class="row"><h2>Acessórios</h2><span class="sp"></span><button class="pri" id="bNewAce">Cadastrar acessório</button></div>
+    <p class="note">Correntes de chaveiro, ímãs, argolas, parafusos, insertos… São somados ao custo da peça e descontados daqui.</p>
+    <div class="aces" id="aces"></div>
+  </div>
 </div></section>
 
 <!-- IMPRESSOES -->
 <section class="band" id="v-impressoes" hidden><div class="wrap">
   <div class="split">
     <form id="fImp" autocomplete="off">
-      <div class="row"><h2 id="impTitle">Nova impressão</h2><span class="sp"></span><button type="button" class="ghost" id="bImpReset">Limpar</button></div>
-      <div class="photos">
-        <div class="ph">
-          <b>Foto da tela</b>
-          <img id="pvTela" alt="Foto da tela do fatiador" hidden>
-          <label class="btn" for="iTela">Enviar print da tela</label><input type="file" id="iTela" accept="image/*" hidden>
-          <span class="note" id="msgTela">Tempo e gramas são lidos e preenchidos sozinhos.</span>
-        </div>
-        <div class="ph">
-          <b>Foto da peça</b>
-          <img id="pvProd" alt="Foto da peça impressa" hidden>
-          <label class="btn" for="iProd">Enviar foto da peça</label><input type="file" id="iProd" accept="image/*" hidden>
-          <span class="note" id="msgProd">Aparece na galeria de peças.</span>
-        </div>
+      <div class="row"><h2 id="impTitle">Nova peça</h2><span class="sp"></span><button type="button" class="ghost" id="bImpReset">Limpar</button></div>
+      <div class="prodph">
+        <img id="pvProd" alt="Foto da peça pronta" hidden>
+        <label class="btn" for="iProd">Foto da peça pronta</label><input type="file" id="iProd" accept="image/*" hidden>
+        <span class="note" id="msgProd">Aparece na galeria de peças.</span>
       </div>
       <fieldset><legend>Peça</legend>
         <div class="g2">
-          <label class="full">Nome da peça<input id="iNome" required placeholder="Ex.: Suporte de headset"></label>
+          <label class="full">Nome da peça<input id="iNome" required placeholder="Ex.: Chaveiro personalizado"></label>
           <label>Data<input id="iData" type="date" required></label>
           <label>Cliente / destino<input id="iCli" list="clis" placeholder="Opcional"></label>
-          <label>Quantidade de peças<input id="iQtd" type="number" min="1" step="1" value="1"></label>
+          <label>Quantidade de peças prontas<input id="iQtd" type="number" min="1" step="1" value="1"></label>
           <label>Situação<select id="iSit"><option value="ok">Concluída</option><option value="falha">Falhou (consome filamento, sem venda)</option></select></label>
+          <label>Montagem, preparo e acabamento (min)<input id="iPrep" type="number" min="0" step="1" value="0"></label>
         </div>
       </fieldset>
-      <fieldset><legend>Tempo e filamento gasto</legend>
-        <div class="g3">
-          <label>Horas<input id="iH" type="number" min="0" step="1" value="0"></label>
-          <label>Minutos<input id="iM" type="number" min="0" max="59" step="1" value="0"></label>
-          <label>Preparo e acabamento (min)<input id="iPrep" type="number" min="0" step="1" value="0"></label>
-        </div>
-        <div class="items" id="items" style="margin-top:12px"></div>
-        <button type="button" id="bAddItem" style="margin-top:8px">Adicionar outro rolo</button>
+      <fieldset><legend>Partes impressas</legend>
+        <p class="note" style="margin-top:0">Uma parte para cada impressão: escolha a impressora, os rolos e os gramas, ou envie o print da tela daquela parte.</p>
+        <div id="parts"></div>
+        <button type="button" id="bAddPart" style="margin-top:12px">Adicionar parte</button>
+      </fieldset>
+      <fieldset><legend>Acessórios por peça</legend>
+        <div class="items" id="acesF"></div>
+        <button type="button" id="bAddAce" style="margin-top:8px">Adicionar acessório</button>
       </fieldset>
       <fieldset><legend>Preço</legend>
         <div class="g3">
-          <label>Custos extras R$<input id="iExtra" type="number" min="0" step="0.01" value="0" title="Ímãs, parafusos, tinta, insertos…"></label>
+          <label>Outros custos R$<input id="iExtra" type="number" min="0" step="0.01" value="0" title="Tinta, cola, lixa, algo fora do estoque…"></label>
           <label>Margem % (vazio = padrão)<input id="iMarg" type="number" min="0" max="95" step="0.1"></label>
           <label>Preço combinado R$ (total)<input id="iReal" type="number" min="0" step="0.01" placeholder="Usa o sugerido"></label>
         </div>
         <label style="margin-top:12px">Observações<textarea id="iObs"></textarea></label>
       </fieldset>
       <p class="err" id="impErr"></p>
-      <div class="row"><button class="pri" type="submit" id="bSaveImp">Salvar impressão e baixar do estoque</button></div>
+      <div class="row"><button class="pri" type="submit" id="bSaveImp">Salvar peça e baixar do estoque</button></div>
     </form>
-    <aside class="panel" aria-live="polite">
-      <h3>Precificação desta impressão</h3>
+    <aside class="panel sticky" aria-live="polite">
+      <h3>Precificação desta peça</h3>
+      <div id="byPrt" style="margin-top:12px"></div>
       <div class="brk" id="brk" style="margin-top:12px"></div>
       <div class="price" id="priceBox"></div>
     </aside>
   </div>
   <div style="margin-top:48px">
-    <div class="row"><h2>Histórico de impressões</h2><span class="sp"></span>
-      <label style="flex:0 1 240px">Buscar<input id="qImp" type="search" placeholder="Peça, cliente, código"></label>
+    <div class="row"><h2>Histórico</h2><span class="sp"></span>
+      <label style="flex:0 1 240px">Buscar<input id="qImp" type="search" placeholder="Peça, cliente, código, impressora"></label>
     </div>
-    <div class="scroll" style="margin-top:12px"><table class="stack" id="tImp"><thead><tr><th>Data</th><th>Peça</th><th>Filamentos</th><th class="n">Tempo</th><th class="n">Custo</th><th class="n">Preço sugerido</th><th class="n">Vendidas</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll" style="margin-top:12px"><table class="stack" id="tImp"><thead><tr><th>Data</th><th>Peça</th><th>Partes</th><th class="n">Tempo</th><th class="n">Custo</th><th class="n">Preço sugerido</th><th class="n">Vendidas</th><th></th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div style="margin-top:48px" id="plaSec">
+    <div class="row"><h2>Placas compartilhadas</h2><span class="sp"></span><button type="button" id="bNewPla">Registrar placa</button></div>
+    <p class="note">Uma impressão com peças diferentes na mesma placa. O filamento sai do estoque uma vez, e o custo é dividido entre as peças ligadas a ela (pela % de cada uma, ou em partes iguais).</p>
+    <div class="scroll"><table class="stack" id="tPla"><thead><tr><th>Data</th><th>Placa</th><th>Impressora</th><th class="n">Tempo</th><th>Filamento</th><th>Peças na placa</th><th class="n">Custo</th><th></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div></section>
 
+<!-- placas section is inside impressoes; see #plaSec -->
 <!-- PECAS -->
 <section class="band" id="v-pecas" hidden><div class="wrap">
   <div class="tools">
@@ -242,11 +274,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <fieldset><legend>Peça vendida</legend>
         <div class="g2">
           <label class="full">Peça<select id="vImp"></select></label>
-          <label class="full" id="wProd" hidden>Nome da peça<input id="vProd" placeholder="Peça sem impressão registrada"></label>
+          <label class="full" id="wProd" hidden>Nome da peça<input id="vProd" placeholder="Peça sem registro de impressão"></label>
           <label>Data<input id="vData" type="date" required></label>
           <label>Quantidade<input id="vQtd" type="number" min="1" step="1" value="1"></label>
           <label>Preço por peça R$<input id="vUnit" type="number" min="0" step="0.01" required></label>
-          <label>Custo por peça R$<input id="vCusto" type="number" min="0" step="0.01" title="Preenchido a partir da impressão"></label>
+          <label>Custo por peça R$<input id="vCusto" type="number" min="0" step="0.01" title="Preenchido a partir da peça"></label>
         </div>
       </fieldset>
       <fieldset><legend>Onde e para quem</legend>
@@ -265,7 +297,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <p class="err" id="venErr"></p>
       <div class="row"><button class="pri" type="submit" id="bSaveVen">Salvar venda</button></div>
     </form>
-    <aside class="panel" aria-live="polite">
+    <aside class="panel sticky" aria-live="polite">
       <h3>Resultado desta venda</h3>
       <div class="brk" id="venBrk" style="margin-top:12px"></div>
     </aside>
@@ -285,24 +317,23 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </div></section>
 
+<!-- IMPRESSORAS -->
+<section class="band" id="v-impressoras" hidden><div class="wrap">
+  <div class="row" style="margin-bottom:8px"><h2>Impressoras</h2><span class="sp"></span><button class="pri" id="bNewPrt">Cadastrar impressora</button></div>
+  <p class="note" style="margin-top:0">Cada impressora tem seu consumo, valor e manutenção. O custo de cada parte usa a impressora que a fez.</p>
+  <div class="prts" id="prts"></div>
+</div></section>
+
 <!-- CUSTOS -->
 <section class="band" id="v-custos" hidden><div class="wrap">
   <div class="split">
     <form id="fCfg">
       <h2>Tabela de custos</h2>
-      <p class="note">Valores usados para precificar cada impressão. São salvos automaticamente.</p>
-      <fieldset><legend>Energia</legend><div class="g2">
-        <label>Consumo médio da impressora (W)<input id="cW" type="number" min="0" step="1"></label>
+      <p class="note">Valores usados para precificar cada peça. São salvos automaticamente. Consumo, valor e manutenção de cada máquina ficam na aba Impressoras.</p>
+      <fieldset><legend>Energia e trabalho</legend><div class="g3">
         <label>Tarifa de energia R$/kWh<input id="cKwh" type="number" min="0" step="0.01"></label>
-      </div></fieldset>
-      <fieldset><legend>Máquina</legend><div class="g3">
-        <label>Preço da impressora R$<input id="cImp" type="number" min="0" step="0.01"></label>
-        <label>Vida útil (horas)<input id="cVida" type="number" min="1" step="1"></label>
-        <label>Manutenção R$/hora<input id="cMan" type="number" min="0" step="0.01" title="Bicos, correias, PEI, graxa…"></label>
-      </div></fieldset>
-      <fieldset><legend>Trabalho</legend><div class="g2">
         <label>Seu valor/hora R$<input id="cMao" type="number" min="0" step="0.01"></label>
-        <label>Preparo padrão (min)<input id="cPrep" type="number" min="0" step="1"></label>
+        <label>Montagem e preparo padrão (min)<input id="cPrep" type="number" min="0" step="1"></label>
       </div></fieldset>
       <fieldset><legend>Perdas, embalagem e venda</legend><div class="g3">
         <label>Taxa de falhas %<input id="cFal" type="number" min="0" max="100" step="0.1"></label>
@@ -310,12 +341,19 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         <label>Taxa da plataforma %<input id="cTax" type="number" min="0" max="90" step="0.1"></label>
         <label>Impostos %<input id="cImpo" type="number" min="0" max="90" step="0.1"></label>
         <label>Margem de lucro padrão %<input id="cMarg" type="number" min="0" max="95" step="0.1"></label>
+        <label>Avisar material abaixo de (g)<input id="cMin" type="number" min="0" step="50"></label>
       </div></fieldset>
-      <fieldset><legend>Estoque</legend><div class="g2">
-        <label>Avisar quando um material ficar abaixo de (g)<input id="cMin" type="number" min="0" step="50"></label>
-      </div></fieldset>
+      <fieldset><legend>Impressora padrão</legend>
+        <p class="note" style="margin-top:0">Usada nas partes sem impressora escolhida (e nas peças registradas antes do cadastro de impressoras).</p>
+        <div class="g4">
+          <label>Consumo (W)<input id="cW" type="number" min="0" step="1"></label>
+          <label>Preço R$<input id="cImp" type="number" min="0" step="0.01"></label>
+          <label>Vida útil (h)<input id="cVida" type="number" min="1" step="1"></label>
+          <label>Manutenção R$/h<input id="cMan" type="number" min="0" step="0.01"></label>
+        </div>
+      </fieldset>
       <fieldset><legend>Outros custos</legend>
-        <p class="note" style="margin-top:0">Aluguel, internet, software, depreciação de ferramentas… por hora de impressão, por peça ou mensal.</p>
+        <p class="note" style="margin-top:0">Aluguel, internet, software, ferramentas… por hora de máquina, por peça ou mensal.</p>
         <div class="items" id="others"></div>
         <button type="button" id="bAddOther" style="margin-top:8px">Adicionar custo</button>
       </fieldset>
@@ -324,13 +362,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <aside class="panel">
       <h3>Como o preço é calculado</h3>
       <ol style="padding-left:20px;margin:12px 0 0">
-        <li><b>Filamento</b>: gramas × (preço do rolo ÷ peso do rolo).</li>
-        <li><b>Energia</b>: W ÷ 1000 × horas × R$/kWh.</li>
-        <li><b>Máquina</b>: (preço ÷ vida útil + manutenção) × horas.</li>
-        <li><b>Trabalho</b>: minutos de preparo ÷ 60 × valor/hora.</li>
-        <li><b>Outros</b>: por hora × horas, por peça × quantidade, mensal ÷ horas de uso no mês.</li>
+        <li><b>Filamento</b>: em cada parte, gramas × (preço do rolo ÷ peso do rolo).</li>
+        <li><b>Energia</b>: em cada parte, W da impressora ÷ 1000 × horas × R$/kWh.</li>
+        <li><b>Máquina</b>: em cada parte, (preço ÷ vida útil + manutenção) da impressora × horas.</li>
+        <li><b>Acessórios</b>: unidades por peça × peças × custo unitário.</li>
+        <li><b>Trabalho</b>: minutos de montagem ÷ 60 × valor/hora.</li>
+        <li><b>Outros</b>: por hora × horas de máquina, por peça × quantidade, mensal ÷ horas de uso no mês.</li>
         <li><b>Falhas</b>: soma acima × taxa de falhas.</li>
-        <li><b>Preço</b>: custo ÷ (1 − taxa − impostos − margem). A margem é sobre o preço de venda.</li>
+        <li><b>Preço</b>: custo ÷ (1 − taxa − impostos − margem).</li>
         <li><b>Lucro da venda</b>: receita − taxa − impostos − frete − custo das peças.</li>
       </ol>
       <fieldset><legend>Backup</legend>
@@ -385,6 +424,76 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   </form>
 </div>
 
+<!-- PRINTER DIALOG -->
+<div class="ov" id="ovPrt" role="dialog" aria-modal="true" aria-labelledby="prtTitle">
+  <form class="dlg" id="fPrt" autocomplete="off">
+    <div class="row"><h2 id="prtTitle">Cadastrar impressora</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <fieldset><legend>Identificação</legend><div class="g3">
+      <label>Apelido<input id="pNome" required placeholder="Ex.: A1 mini 1"></label>
+      <label>Modelo<input id="pModelo" placeholder="Bambu Lab A1 mini"></label>
+      <label>Tipo<select id="pTipo"><option value="mono">Uma cor</option><option value="multi">Multicolor (AMS/MMU)</option></select></label>
+      <label>Data de compra<input id="pData" type="date"></label>
+      <div class="chk"><input type="checkbox" id="pAtiva" checked><label for="pAtiva" style="display:inline">Em uso</label></div>
+    </div></fieldset>
+    <fieldset><legend>Custos da máquina</legend><div class="g3">
+      <label>Consumo médio (W)<input id="pW" type="number" min="0" step="1" required></label>
+      <label>Preço pago R$<input id="pPreco" type="number" min="0" step="0.01" required></label>
+      <label>Vida útil (horas)<input id="pVida" type="number" min="1" step="1" required></label>
+      <label>Manutenção R$/hora<input id="pMan" type="number" min="0" step="0.01" title="Bicos, correias, placas, graxa…"></label>
+      <label>Horas já impressas antes de cadastrar<input id="pHIni" type="number" min="0" step="1" value="0"></label>
+    </div>
+    <p class="note" id="prtRate"></p>
+    <label style="margin-top:12px">Observações<textarea id="pObs"></textarea></label></fieldset>
+    <p class="err" id="prtErr"></p>
+    <div class="row"><button class="pri" type="submit">Salvar impressora</button><button type="button" class="ghost" data-close>Cancelar</button><span class="sp"></span><button type="button" class="dan" id="bDelPrt" hidden>Excluir</button></div>
+  </form>
+</div>
+
+<!-- ACCESSORY DIALOG -->
+<div class="ov" id="ovAce" role="dialog" aria-modal="true" aria-labelledby="aceTitle">
+  <form class="dlg" id="fAce" autocomplete="off" style="max-width:620px">
+    <div class="row"><h2 id="aceTitle">Cadastrar acessório</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <fieldset><legend>Acessório</legend><div class="g2">
+      <label class="full">Nome<input id="aNome" required placeholder="Ex.: Corrente de chaveiro prata"></label>
+      <label>Categoria<input id="aCat" list="aCats" placeholder="Chaveiro, ímã, parafuso…"></label>
+      <label>Fornecedor<input id="aForn" list="forns"></label>
+      <label>Quantidade comprada (un)<input id="aQtd" type="number" min="1" step="1" required></label>
+      <label>Valor pago R$ (total)<input id="aPreco" type="number" min="0" step="0.01" required></label>
+      <label>Data da compra<input id="aData" type="date"></label>
+    </div>
+    <datalist id="aCats"><option>Chaveiro</option><option>Ímã</option><option>Argola</option><option>Parafuso</option><option>Inserto</option><option>Rolamento</option><option>LED</option><option>Embalagem</option></datalist>
+    <p class="note" id="aceUnit"></p>
+    <p class="note">Comprou mais? Some a nova quantidade e o novo valor aos campos acima.</p>
+    <label>Observações<textarea id="aObs"></textarea></label></fieldset>
+    <p class="err" id="aceErr"></p>
+    <div class="row"><button class="pri" type="submit">Salvar acessório</button><button type="button" class="ghost" data-close>Cancelar</button><span class="sp"></span><button type="button" class="dan" id="bDelAce" hidden>Excluir</button></div>
+  </form>
+</div>
+
+<!-- PLATE DIALOG -->
+<div class="ov" id="ovPla" role="dialog" aria-modal="true" aria-labelledby="plaTitle">
+  <form class="dlg" id="fPla" autocomplete="off">
+    <div class="row"><h2 id="plaTitle">Registrar placa</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <p class="note">Uma impressão que produziu peças diferentes. Registre o total da placa; depois, em cada peça, escolha esta placa.</p>
+    <fieldset><legend>Placa</legend><div class="g2">
+      <label class="full">Nome<input id="lNome" required placeholder="Ex.: Placa chaveiros 12/12"></label>
+      <label>Data<input id="lData" type="date" required></label>
+      <label>Impressora<select id="lPrt"></select></label>
+      <label>Horas<input id="lH" type="number" min="0" step="1" value="0"></label>
+      <label>Minutos<input id="lM" type="number" min="0" max="59" step="1" value="0"></label>
+    </div></fieldset>
+    <fieldset><legend>Filamento da placa inteira</legend>
+      <div class="items" id="plaItems"></div>
+      <div class="row" style="margin-top:8px"><button type="button" class="sm" id="bPlaRolo">Outro rolo</button></div>
+      <div class="ph" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px"><img id="lPv" alt="Print da tela da placa" style="height:64px;border-radius:6px" hidden><label class="btn sm">Ler print da tela<input type="file" id="lTela" accept="image/*" hidden></label><span class="note" id="lMsg">Preenche tempo e gramas da placa.</span></div>
+      <label style="margin-top:12px">Observações<textarea id="lObs"></textarea></label>
+    </fieldset>
+    <div id="plaLinks" style="margin-top:12px"></div>
+    <p class="err" id="plaErr"></p>
+    <div class="row"><button class="pri" type="submit">Salvar placa</button><button type="button" class="ghost" data-close>Cancelar</button><span class="sp"></span><button type="button" class="dan" id="bDelPla" hidden>Excluir placa</button></div>
+  </form>
+</div>
+
 <!-- PIECE DIALOG -->
 <div class="ov" id="ovPc" role="dialog" aria-modal="true" aria-labelledby="pcTitle">
   <div class="dlg">
@@ -408,28 +517,31 @@ const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const today=()=>ymd(new Date());
 const fdate=s=>{if(!s)return'';const[y,m,d]=String(s).split('-');return d+'/'+m+'/'+y};
 const hm=min=>{min=Math.round(min||0);const h=Math.floor(min/60),m=min%60;return h?h+'h'+(m?String(m).padStart(2,'0'):''):m+'min'};
+const hrs=h=>Math.round(h||0).toLocaleString('pt-BR')+' h';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'');
 const blob=id=>id&&/^[\w.:@+~-]+$/.test(id)?'/_blob/'+id:'';
 const MN=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
 
 const PAL=[['Preto','#1b1b1b'],['Branco','#f4f4f2'],['Cinza','#8a8d91'],['Prata','#c0c4c8'],['Vermelho','#d71920'],['Laranja','#ff6a13'],['Amarelo','#ffd100'],['Verde','#00a650'],['Verde-oliva','#6b7a3a'],['Azul','#0057b8'],['Azul-claro','#5bc2e7'],['Azul-marinho','#1f2a56'],['Roxo','#6d3fa0'],['Rosa','#f49ac1'],['Magenta','#d0127a'],['Marrom','#6b4226'],['Bege','#d9c3a0'],['Dourado','#c9a227'],['Cobre','#b56a3b'],['Natural','#e9e4d4'],['Transparente','#dfe9ec'],['Madeira','#a47449']];
 const DEF={w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,impo:6,marg:40,minMat:500,outros:[]};
+const KINDS=['fil','prt','ace','pla','imp','ven'];
 
-let S={fil:[],imp:[],ven:[],cfg:{...DEF}};
-let store=null, assets=null, sample=null, downloads=null;
+let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],cfg:{...DEF}};
+let store=null,assets=null,sample=null,downloads=null;
 
 /* ---------- storage ---------- */
 const LS='filcontrol.v1';
 function lsSave(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
-function lsLoad(){try{const v=JSON.parse(localStorage.getItem(LS)||'null');if(v){S.fil=v.fil||[];S.imp=v.imp||[];S.ven=v.ven||[];S.cfg={...DEF,...(v.cfg||{})}}}catch(e){}}
+function lsLoad(){try{const v=JSON.parse(localStorage.getItem(LS)||'null');if(v){for(const k of KINDS)S[k]=v[k]||[];S.cfg={...DEF,...(v.cfg||{})}}}catch(e){}}
 const local={
   async put(k,o){const a=S[k],i=a.findIndex(x=>x.id===o.id);i<0?a.push(o):a[i]=o;lsSave();renderAll()},
   async del(k,id){S[k]=S[k].filter(x=>x.id!==id);lsSave();renderAll()},
   async cfg(c){S.cfg=c;lsSave();renderAll()}
 };
 function dbStore(db){
-  const col={fil:db.collection('fil'),imp:db.collection('imp'),ven:db.collection('ven')},cfgDoc=db.doc('cfg/main');
+  const col=Object.fromEntries(KINDS.map(k=>[k,db.collection(k)])),cfgDoc=db.doc('cfg/main');
   return{
     async put(k,o){await col[k].doc(o.id).set(JSON.parse(JSON.stringify(o)))},
     async del(k,id){await col[k].doc(id).delete()},
@@ -437,7 +549,7 @@ function dbStore(db){
     listen(){
       const t=setTimeout(()=>setMode('Os dados ainda não carregaram. Verifique a conexão.'),10000);
       const done=()=>{clearTimeout(t);setMode('Salvo na sua conta Claude')};
-      for(const k of Object.keys(col))col[k].onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache)done();renderAll()},e=>{clearTimeout(t);setMode('Erro ao ler dados: '+e.code)});
+      for(const k of KINDS)col[k].onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache)done();renderAll()},e=>{clearTimeout(t);setMode('Erro ao ler dados: '+e.code)});
       cfgDoc.onSnapshot(s=>{if(s.exists){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
     }
   };
@@ -445,50 +557,87 @@ function dbStore(db){
 function setMode(t){$('#mode').textContent=t}
 
 /* ---------- derived ---------- */
-const filById=id=>S.fil.find(f=>f.id===id);
-const impById=id=>S.imp.find(p=>p.id===id);
-function usedOf(fid,skip){let g=0;for(const p of S.imp){if(p.id===skip)continue;for(const it of p.itens||[])if(it.fid===fid)g+=num(it.g)}return g}
+const byId=(k,id)=>S[k].find(x=>x.id===id);
+const filById=id=>byId('fil',id),prtById=id=>byId('prt',id),aceById=id=>byId('ace',id),impById=id=>byId('imp',id);
+const partsOf=p=>p.partes&&p.partes.length?p.partes:[{nome:'',prt:'',min:num(p.min),itens:p.itens||[],foto:p.fotoTela||''}];
+const plaById=id=>byId('pla',id);
+// all links to a plate: [{impId, fr}] (the piece being edited replaces its saved version)
+function plateLinks(plaId,over){
+  const L=[];for(const p of S.imp){if(over&&p.id===over.id)continue;for(const pt of partsOf(p))if(pt.tipo==='placa'&&pt.pla===plaId)L.push({impId:p.id,fr:pt.fr,p})}
+  if(over)for(const pt of partsOf(over))if(pt.tipo==='placa'&&pt.pla===plaId)L.push({impId:over.id,fr:pt.fr,p:over});
+  return L;
+}
+function shareOf(pt,over){
+  const L=plateLinks(pt.pla,over),ex=L.reduce((s,l)=>s+(l.fr===''||l.fr==null?0:num(l.fr)),0),ne=L.filter(l=>l.fr===''||l.fr==null).length;
+  return pt.fr===''||pt.fr==null?(ne?Math.max(0,100-ex)/ne/100:0):num(pt.fr)/100;
+}
+function plateFree(plaId){const L=plateLinks(plaId),ex=L.reduce((s,l)=>s+(l.fr===''||l.fr==null?0:num(l.fr)),0),ne=L.filter(l=>l.fr===''||l.fr==null).length;return ne?Math.min(0,100-ex):100-ex}
+// parts resolved for display and cost: plate parts get the plate's printer, rolls and time scaled by this piece's share
+function viewParts(p){
+  return partsOf(p).map(pt=>{
+    if(pt.tipo!=='placa')return{...pt,share:1,fullMin:num(pt.min)};
+    const pl=plaById(pt.pla);if(!pl)return{...pt,prt:'',min:0,itens:[],share:0,fullMin:0,placa:true,lost:true};
+    const sh=shareOf(pt,p);
+    return{nome:pt.nome||pl.nome,prt:pl.prt,min:num(pl.min)*sh,fullMin:num(pl.min),itens:(pl.itens||[]).map(i=>({fid:i.fid,g:num(i.g)*sh})),foto:pl.foto,share:sh,pla:pl.id,placa:true,plaNome:pl.nome};
+  });
+}
+const totMin=p=>viewParts(p).reduce((s,x)=>s+num(x.min),0);
+const totG=p=>viewParts(p).reduce((s,x)=>s+(x.itens||[]).reduce((a,i)=>a+num(i.g),0),0);
+function ownRuns(){const R=[];for(const p of S.imp)for(const pt of partsOf(p))if(pt.tipo!=='placa')R.push({src:p,pt});for(const pl of S.pla)R.push({src:pl,pt:pl,isPla:true});return R}
+function usedOf(fid,skip){let g=0;for(const r of ownRuns()){if(r.src.id===skip)continue;for(const it of r.pt.itens||[])if(it.fid===fid)g+=num(it.g)}return g}
+function usesOfFil(fid){return ownRuns().filter(r=>(r.pt.itens||[]).some(i=>i.fid===fid))}
 function restOf(f,skip){return Math.max(0,num(f.peso)-num(f.usado)-usedOf(f.id,skip))}
-function precoG(f){return num(f.peso)?num(f.preco)/num(f.peso):0}
+const precoG=f=>num(f.peso)?num(f.preco)/num(f.peso):0;
+const aceUnit=a=>num(a.qtd)?num(a.preco)/num(a.qtd):0;
+function aceUsed(aid,skip){let n=0;for(const p of S.imp){if(p.id===skip||p.sit==='falha')continue;for(const x of p.aces||[])if(x.aid===aid)n+=num(x.q)*(num(p.qtd)||1)}return n}
+const aceLeft=(a,skip)=>num(a.qtd)-aceUsed(a.id,skip);
 function soldOf(impId,skipVen){let q=0;for(const v of S.ven)if(v.impId===impId&&v.id!==skipVen)q+=num(v.qtd);return q}
 function availOf(p,skipVen){return p.sit==='falha'?0:Math.max(0,(num(p.qtd)||1)-soldOf(p.id,skipVen))}
-function monthlyHours(){const lim=Date.now()-90*864e5;let m=0;for(const p of S.imp){if(Date.parse(p.data+'T12:00')>=lim)m+=num(p.min)}const h=m/60/3;return h>=10?h:120}
+function monthlyHours(){const lim=Date.now()-90*864e5;let m=0;for(const p of S.imp){if(Date.parse(p.data+'T12:00')>=lim)m+=totMin(p)}const h=m/60/3;return h>=10?h:120}
+function prtSpec(id){const r=prtById(id),c=S.cfg;return r?{nome:r.nome,w:num(r.w),preco:num(r.preco),vida:num(r.vida),man:num(r.man)}:{nome:'Impressora padrão',w:num(c.w),preco:num(c.imp),vida:num(c.vida),man:num(c.man)}}
+const rateOf=s=>(s.vida?s.preco/s.vida:0)+s.man+s.w/1000*num(S.cfg.kwh);
+function prtHours(id){let m=0,n=0;for(const r of ownRuns())if(r.pt.prt===id){m+=num(r.pt.min);n++}return{h:m/60,n}}
 
 function calc(p,cfg){
   cfg=cfg||S.cfg;
-  const h=num(p.min)/60,q=Math.max(1,num(p.qtd)||1);
-  let fil=0;for(const it of p.itens||[]){const f=filById(it.fid);if(f)fil+=num(it.g)*precoG(f)}
-  const ene=num(cfg.w)/1000*h*num(cfg.kwh);
-  const maq=(num(cfg.vida)?num(cfg.imp)/num(cfg.vida):0)*h+num(cfg.man)*h;
+  const q=Math.max(1,num(p.qtd)||1),by={};
+  let fil=0,ene=0,maq=0,H=0,maxMin=0;
+  for(const pt of viewParts(p)){
+    const h=num(pt.min)/60,s=prtSpec(pt.prt);H+=h;maxMin=Math.max(maxMin,num(pt.fullMin));
+    let f=0;for(const it of pt.itens||[]){const r=filById(it.fid);if(r)f+=num(it.g)*precoG(r)}
+    const e=s.w/1000*h*num(cfg.kwh),m=(s.vida?s.preco/s.vida:0)*h+s.man*h;
+    fil+=f;ene+=e;maq+=m;
+    const k=pt.prt||'_';by[k]=by[k]||{nome:s.nome,h:0,g:0,fil:0,ene:0,maq:0,n:0};
+    const b=by[k];b.h+=h;b.fil+=f;b.ene+=e;b.maq+=m;b.n++;b.g+=(pt.itens||[]).reduce((a,i)=>a+num(i.g),0);
+  }
+  let ace=0;if(p.sit!=='falha')for(const x of p.aces||[]){const a=aceById(x.aid);if(a)ace+=num(x.q)*q*aceUnit(a)}
   const mao=num(p.prep)/60*num(cfg.mao);
   const mh=monthlyHours();let out=0;
-  for(const o of cfg.outros||[]){const v=num(o.v);out+=o.t==='hora'?v*h:o.t==='peca'?v*q:(mh?v/mh*h:0)}
-  const emb=num(cfg.emb)*q,ext=num(p.extra);
-  const sub=fil+ene+maq+mao+out+emb+ext,falha=sub*num(cfg.fal)/100,custo=sub+falha;
+  for(const o of cfg.outros||[]){const v=num(o.v);out+=o.t==='hora'?v*H:o.t==='peca'?v*q:(mh?v/mh*H:0)}
+  const emb=p.sit==='falha'?0:num(cfg.emb)*q,ext=num(p.extra);
+  const sub=fil+ene+maq+ace+mao+out+emb+ext,falha=sub*num(cfg.fal)/100,custo=sub+falha;
   const marg=p.marg===''||p.marg==null?num(cfg.marg):num(p.marg);
   const div=1-(num(cfg.tax)+num(cfg.impo)+marg)/100;
   const sug=div>0.05?custo/div:custo*(1+marg/100);
   const preco=num(p.real)>0?num(p.real):sug;
   const taxas=preco*(num(cfg.tax)+num(cfg.impo))/100,lucro=preco-custo-taxas;
-  return{fil,ene,maq,mao,out,emb,ext,falha,custo,sug,preco,taxas,lucro,marg,q,unitCusto:custo/q,unitPreco:preco/q};
+  return{fil,ene,maq,ace,mao,out,emb,ext,falha,custo,sug,preco,taxas,lucro,marg,q,H,maxMin,by:Object.values(by),unitCusto:custo/q,unitPreco:preco/q};
 }
-const C=p=>p.calc||calc(p);
-function vcalc(v){
-  const rec=num(v.qtd)*num(v.unit),tx=rec*num(v.tax)/100,im=rec*num(v.impo)/100,cu=num(v.qtd)*num(v.custoUnit),fr=num(v.frete);
-  return{rec,tx,im,cu,fr,lucro:rec-tx-im-cu-fr};
-}
+const C=p=>calc(p);
+function vcalc(v){const rec=num(v.qtd)*num(v.unit),tx=rec*num(v.tax)/100,im=rec*num(v.impo)/100,cu=num(v.qtd)*num(v.custoUnit),fr=num(v.frete);return{rec,tx,im,cu,fr,lucro:rec-tx-im-cu-fr}}
 
 /* ---------- header ---------- */
 function renderKpis(){
   let rest=0,val=0;for(const f of S.fil){const r=restOf(f);rest+=r;val+=r*precoG(f)}
+  for(const a of S.ace)val+=Math.max(0,aceLeft(a))*aceUnit(a);
   const ym=today().slice(0,7);let fat=0,luc=0,n=0;
   for(const v of S.ven){if((v.data||'').slice(0,7)!==ym)continue;const c=vcalc(v);fat+=c.rec;luc+=c.lucro;n+=num(v.qtd)}
   let fal=0;for(const p of S.imp)if(p.sit==='falha'&&(p.data||'').slice(0,7)===ym)fal+=C(p).custo;
-  const K=[[kg(rest),'em estoque, '+S.fil.length+' rolos'],[brl(val),'valor do filamento em estoque'],[brl(fat),n+' peças vendidas este mês'],[brl(luc-fal),'lucro este mês'+(fal?' (já descontadas falhas)':''),1]];
+  const K=[[kg(rest),'de filamento, '+S.fil.length+' rolos'],[brl(val),'em estoque (filamento e acessórios)'],[brl(fat),n+' peças vendidas este mês'],[brl(luc-fal),'lucro este mês'+(fal?' (já descontadas falhas)':''),1]];
   $('#kpis').innerHTML=K.map(k=>`<div class="kpi${k[2]?' hot':''}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
 }
 
-/* ---------- estoque ---------- */
+/* ---------- estoque: filamento ---------- */
 function renderMats(){
   const M={};for(const f of S.fil){const m=(f.mat||'Sem material').trim();M[m]=(M[m]||0)+restOf(f)}
   const min=num(S.cfg.minMat),ks=Object.keys(M).sort((a,b)=>M[b]-M[a]);
@@ -510,8 +659,6 @@ function renderSpools(){
   $('#spools').innerHTML=L.map(f=>{const r=restOf(f),fr=num(f.peso)?Math.min(1,r/num(f.peso)):0,low=r>0&&fr<=.15,hex=hexOk(f.hex)?f.hex:'#888888';
     return `<button type="button" class="spool${low?' low':''}" data-fil="${esc(f.id)}">${spoolSvg(hex,fr)}<div class="code">${esc(f.code)}</div><div><b>${esc(f.cor)}</b> <span class="meta">${esc(f.mat||'')}</span></div><div class="bar${low?' low':''}"><i style="width:${(fr*100).toFixed(1)}%"></i></div><div class="row" style="justify-content:space-between"><b>${gr(r)}</b><span class="meta">de ${gr(f.peso)}</span></div><div class="meta">${esc([f.marca,brl(r*precoG(f))].filter(Boolean).join(' · '))}</div></button>`}).join('');
 }
-
-/* filament dialog */
 let editFil=null;
 function setHex(h){if(!hexOk(h))return;$('#fHex').value=h;$('#fHexT').value=h;$$('#pal button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.hex.toLowerCase()===h.toLowerCase()))}
 $('#pal').innerHTML=PAL.map(([n,h])=>`<button type="button" data-hex="${h}" data-nm="${n}" title="${n}" aria-label="${n}" aria-pressed="false" style="background:${h}"></button>`).join('');
@@ -520,21 +667,21 @@ $('#fHex').addEventListener('input',e=>setHex(e.target.value));
 $('#fHexT').addEventListener('input',e=>{let v=e.target.value.trim();if(v&&v[0]!=='#')v='#'+v;if(hexOk(v)){$('#fHex').value=v;$$('#pal button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.hex.toLowerCase()===v.toLowerCase()))}});
 const FF={code:'fCode',mat:'fMat',cor:'fCor',peso:'fPeso',usado:'fUsado',preco:'fPreco',marca:'fMarca',forn:'fForn',data:'fData',vaz:'fVaz',flu:'fFlu',tb:'fTb',tm:'fTm',pa:'fPa',dia:'fDia',fan:'fFan',sec:'fSec',obs:'fObs'};
 function nextCode(){let m=0;for(const f of S.fil){const n=parseInt(f.code,10);if(n>m)m=n}return String(Math.min(9999,m+1)).padStart(4,'0')}
-const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
 function openFil(id){
   editFil=id?filById(id):null;const f=editFil||{code:nextCode(),peso:1000,usado:0,dia:1.75,data:today(),hex:'#1b1b1b'};
   for(const[k,el]of Object.entries(FF))$('#'+el).value=f[k]??'';
   setHex(hexOk(f.hex)?f.hex:'#1b1b1b');
   $('#filTitle').textContent=editFil?'Rolo '+f.code:'Cadastrar rolo';
   $('#bDelFil').hidden=!editFil;$('#filErr').textContent='';
-  $('#marcas').innerHTML=opts(S.fil.map(x=>x.marca));$('#forns').innerHTML=opts(S.fil.map(x=>x.forn));
-  if(editFil){const uses=S.imp.filter(p=>(p.itens||[]).some(i=>i.fid===f.id)).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
-    $('#filUse').innerHTML=`<fieldset style="margin:0"><legend>Uso</legend><p style="margin:0 0 8px"><b>${gr(restOf(f))}</b> restantes · ${gr(usedOf(f.id))} em ${uses.length} impressões · ${brl(precoG(f)*1000)}/kg</p>${uses.slice(0,8).map(p=>`<div class="meta">${fdate(p.data)} · ${esc(p.nome)} · ${gr((p.itens||[]).filter(i=>i.fid===f.id).reduce((s,i)=>s+num(i.g),0))}</div>`).join('')}</fieldset>`}
+  $('#marcas').innerHTML=opts(S.fil.map(x=>x.marca));$('#forns').innerHTML=opts([...S.fil.map(x=>x.forn),...S.ace.map(x=>x.forn)]);
+  if(editFil){const uses=usesOfFil(f.id).map(r=>({data:r.src.data,nome:(r.isPla?'Placa: ':'')+r.src.nome,g:(r.pt.itens||[]).filter(i=>i.fid===f.id).reduce((a,i)=>a+num(i.g),0)})).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+    $('#filUse').innerHTML=`<fieldset style="margin:0"><legend>Uso</legend><p style="margin:0 0 8px"><b>${gr(restOf(f))}</b> restantes · ${gr(usedOf(f.id))} em ${uses.length} impressões · ${brl(precoG(f)*1000)}/kg</p>${uses.slice(0,8).map(u=>`<div class="meta">${fdate(u.data)} · ${esc(u.nome)} · ${gr(u.g)}</div>`).join('')}</fieldset>`}
   else $('#filUse').innerHTML='';
   $('#ovFil').classList.add('on');$('#fCode').focus();
 }
-for(const ov of $$('.ov'))ov.addEventListener('click',e=>{if(e.target===ov||e.target.closest('[data-close]'))ov.classList.remove('on')});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')$$('.ov').forEach(o=>o.classList.remove('on'))});
+function closeOv(ov){if(!ov.classList.contains('on'))return;ov.classList.remove('on');ov.dispatchEvent(new Event('closed'))}
+for(const ov of $$('.ov'))ov.addEventListener('click',e=>{if(e.target===ov||e.target.closest('[data-close]'))closeOv(ov)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$$('.ov').forEach(closeOv)});
 $('#fFil').addEventListener('submit',async e=>{
   e.preventDefault();const o={...(editFil||{}),id:editFil?.id||uid()};
   for(const[k,el]of Object.entries(FF))o[k]=$('#'+el).value.trim();
@@ -546,7 +693,7 @@ $('#fFil').addEventListener('submit',async e=>{
   try{await store.put('fil',o);$('#ovFil').classList.remove('on');toast('Rolo '+o.code+' salvo')}catch(err){$('#filErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
 });
 $('#bDelFil').addEventListener('click',async()=>{
-  const f=editFil,b=$('#bDelFil');if(!f)return;const n=S.imp.filter(p=>(p.itens||[]).some(i=>i.fid===f.id)).length;
+  const f=editFil,b=$('#bDelFil');if(!f)return;const n=usesOfFil(f.id).length;
   if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: usado em '+n+' impressões';return}
   b.dataset.sure='';b.textContent='Excluir rolo';
   await store.del('fil',f.id);$('#ovFil').classList.remove('on');toast('Rolo '+f.code+' excluído',()=>store.put('fil',f));
@@ -555,57 +702,168 @@ $('#bNewFil').addEventListener('click',()=>openFil());
 $('#spools').addEventListener('click',e=>{const b=e.target.closest('[data-fil]');if(b)openFil(b.dataset.fil);if(e.target.closest('[data-new]'))openFil()});
 $('#q').addEventListener('input',renderSpools);$('#fShow').addEventListener('change',renderSpools);
 
+/* ---------- estoque: acessórios ---------- */
+function renderAces(){
+  if(!S.ace.length){$('#aces').innerHTML=`<div class="empty" style="grid-column:1/-1">Nenhum acessório cadastrado.</div>`;return}
+  $('#aces').innerHTML=[...S.ace].sort((a,b)=>String(a.nome).localeCompare(String(b.nome))).map(a=>{const l=aceLeft(a),fr=num(a.qtd)?Math.max(0,l)/num(a.qtd):0,low=fr<=.15;
+    return `<button type="button" class="ace${low?' low':''}" data-ace="${esc(a.id)}"><b>${esc(a.nome)}</b><span class="meta">${esc(a.cat||'')}${a.cat?' · ':''}${brl(aceUnit(a))}/un</span><div class="bar${low?' low':''}"><i style="width:${(fr*100).toFixed(1)}%"></i></div><div class="row" style="justify-content:space-between"><b class="${l<0?'neg':''}">${esc(l)} un</b><span class="meta">de ${esc(a.qtd)}</span></div></button>`}).join('');
+}
+let editAce=null;
+const AF={nome:'aNome',cat:'aCat',forn:'aForn',qtd:'aQtd',preco:'aPreco',data:'aData',obs:'aObs'};
+function openAce(id){
+  editAce=id?aceById(id):null;const a=editAce||{data:today()};
+  for(const[k,el]of Object.entries(AF))$('#'+el).value=a[k]??'';
+  $('#aceTitle').textContent=editAce?a.nome:'Cadastrar acessório';$('#bDelAce').hidden=!editAce;$('#aceErr').textContent='';
+  $('#forns').innerHTML=opts([...S.fil.map(x=>x.forn),...S.ace.map(x=>x.forn)]);aceUnitMsg();
+  $('#ovAce').classList.add('on');$('#aNome').focus();
+}
+function aceUnitMsg(){const q=num($('#aQtd').value),p=num($('#aPreco').value);$('#aceUnit').textContent=q?`Custo por unidade: ${brl(p/q)}`+(editAce?` · usadas ${aceUsed(editAce.id)} · restam ${q-aceUsed(editAce.id)}`:''):''}
+$('#fAce').addEventListener('input',aceUnitMsg);
+$('#fAce').addEventListener('submit',async e=>{
+  e.preventDefault();const o={...(editAce||{}),id:editAce?.id||uid(),criado:editAce?.criado||Date.now()};
+  for(const[k,el]of Object.entries(AF))o[k]=$('#'+el).value.trim();o.qtd=num(o.qtd);o.preco=num(o.preco);
+  if(!o.nome)return $('#aceErr').textContent='Dê um nome ao acessório.';if(!(o.qtd>0))return $('#aceErr').textContent='Informe a quantidade comprada.';
+  try{await store.put('ace',o);$('#ovAce').classList.remove('on');toast(o.nome+' salvo')}catch(err){$('#aceErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+});
+$('#bDelAce').addEventListener('click',async()=>{const a=editAce;if(!a)return;await store.del('ace',a.id);$('#ovAce').classList.remove('on');toast(a.nome+' excluído',()=>store.put('ace',a))});
+$('#bNewAce').addEventListener('click',()=>openAce());
+$('#aces').addEventListener('click',e=>{const b=e.target.closest('[data-ace]');if(b)openAce(b.dataset.ace)});
+
+/* ---------- impressoras ---------- */
+function prtSvg(multi){
+  return `<svg viewBox="0 0 150 110" aria-hidden="true"><rect x="18" y="8" width="114" height="94" rx="10" fill="var(--soft)" stroke="var(--ink)" stroke-width="3"/><rect x="30" y="20" width="90" height="62" rx="4" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/><rect x="34" y="70" width="82" height="6" rx="2" fill="var(--ink)"/><rect x="62" y="30" width="26" height="14" rx="3" fill="var(--ink)"/><path d="M75 44 l-4 8 h8z" fill="var(--acc)"/><rect x="58" y="60" width="34" height="10" rx="2" fill="var(--acc)"/>${multi?['#d71920','#0057b8','#ffd100','#00a650'].map((c,i)=>`<circle cx="${45+i*20}" cy="96" r="5" fill="${c}"/>`).join(''):'<circle cx="75" cy="96" r="5" fill="var(--ink)"/>'}</svg>`;
+}
+function renderPrts(){
+  if(!S.prt.length){$('#prts').innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma impressora cadastrada</h3><p>Cadastre cada impressora com consumo, preço, vida útil e manutenção. Enquanto isso, as peças usam a impressora padrão da aba Custos.</p><button class="pri" type="button" data-newprt>Cadastrar impressora</button></div>`;return}
+  $('#prts').innerHTML=[...S.prt].sort((a,b)=>(b.ativa!==false)-(a.ativa!==false)||String(a.nome).localeCompare(String(b.nome))).map(r=>{
+    const s=prtSpec(r.id),u=prtHours(r.id),tot=u.h+num(r.hIni),life=num(r.vida)?Math.min(1,tot/num(r.vida)):0;
+    return `<button type="button" class="prt${r.ativa===false?' off':''}" data-prt="${esc(r.id)}"><div class="row">${prtSvg(r.tipo==='multi')}<div><h3>${esc(r.nome)}</h3><div class="meta">${esc(r.modelo||'')}${r.ativa===false?' · fora de uso':''}</div></div></div>
+    <div class="stats"><span><b>${brl(rateOf(s))}</b>custo por hora</span><span><b>${hrs(u.h)}</b>${u.n} partes impressas</span><span><b>${esc(num(r.w))} W</b>consumo</span><span><b>${pct(life*100)}</b>da vida útil</span></div>
+    <div class="bar${life>.85?' low':''}"><i style="width:${(life*100).toFixed(1)}%"></i></div></button>`}).join('');
+}
+let editPrt=null;
+const PF={nome:'pNome',modelo:'pModelo',tipo:'pTipo',data:'pData',w:'pW',preco:'pPreco',vida:'pVida',man:'pMan',hIni:'pHIni',obs:'pObs'};
+function openPrt(id){
+  editPrt=id?prtById(id):null;const r=editPrt||{tipo:'mono',w:150,vida:5000,man:0.3,hIni:0,ativa:true};
+  for(const[k,el]of Object.entries(PF))$('#'+el).value=r[k]??'';$('#pAtiva').checked=r.ativa!==false;
+  $('#prtTitle').textContent=editPrt?r.nome:'Cadastrar impressora';$('#bDelPrt').hidden=!editPrt;$('#prtErr').textContent='';prtRateMsg();
+  $('#ovPrt').classList.add('on');$('#pNome').focus();
+}
+function prtRateMsg(){const s={w:num($('#pW').value),preco:num($('#pPreco').value),vida:num($('#pVida').value),man:num($('#pMan').value)};$('#prtRate').textContent=`Custo por hora de impressão: ${brl(rateOf(s))} (máquina ${brl((s.vida?s.preco/s.vida:0)+s.man)} + energia ${brl(s.w/1000*num(S.cfg.kwh))}).`}
+$('#fPrt').addEventListener('input',prtRateMsg);
+$('#fPrt').addEventListener('submit',async e=>{
+  e.preventDefault();const o={...(editPrt||{}),id:editPrt?.id||uid(),criado:editPrt?.criado||Date.now()};
+  for(const[k,el]of Object.entries(PF))o[k]=$('#'+el).value.trim();for(const k of['w','preco','vida','man','hIni'])o[k]=num(o[k]);o.ativa=$('#pAtiva').checked;
+  if(!o.nome)return $('#prtErr').textContent='Dê um apelido à impressora.';
+  try{await store.put('prt',o);$('#ovPrt').classList.remove('on');toast(o.nome+' salva')}catch(err){$('#prtErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+});
+$('#bDelPrt').addEventListener('click',async()=>{
+  const r=editPrt,b=$('#bDelPrt');if(!r)return;const n=prtHours(r.id).n;
+  if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=`Confirmar: usada em ${n} partes (passam para a padrão)`;return}
+  b.dataset.sure='';b.textContent='Excluir';
+  await store.del('prt',r.id);$('#ovPrt').classList.remove('on');toast(r.nome+' excluída',()=>store.put('prt',r));
+});
+$('#bNewPrt').addEventListener('click',()=>openPrt());
+$('#prts').addEventListener('click',e=>{const b=e.target.closest('[data-prt]');if(b)openPrt(b.dataset.prt);if(e.target.closest('[data-newprt]'))openPrt()});
+
 /* ---------- photos ---------- */
+const OCR=`Você recebe a foto ou captura de tela de um fatiador de impressão 3D (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura etc.) ou da tela de uma impressora 3D, mostrando o resumo de uma impressão.
+Extraia: tempo total de impressão em minutos; filamento total em gramas; a lista de filamentos com gramas e cor de cada um, se aparecer; e o nome do arquivo/peça, se aparecer.
+Responda somente com JSON no formato {"tempo_min": number|null, "gramas_total": number|null, "filamentos": [{"cor": string, "gramas": number}], "nome": string|null}.
+Use ponto como separador decimal. Se um valor não estiver legível, use null.`;
 async function shrink(file,max=1600){
   try{const bmp=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
     return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.85))}catch(e){return file}
 }
-async function upload(file,msgEl){
-  if(!assets){msgEl.textContent='Fotos só podem ser guardadas quando o app está aberto no Claude.';return ''}
-  msgEl.textContent='Enviando foto…';
-  try{const r=await assets.upload(await shrink(file));msgEl.textContent='Foto guardada.';return r.id}
-  catch(e){msgEl.textContent=e?.code==='unsupported_type'?String(e.message||'Tipo de arquivo não aceito.'):'Não foi possível guardar a foto.';return ''}
-}
-let fotoTela='',fotoProd='';
+async function upload(b){if(!assets)return '';try{return (await assets.upload(b)).id}catch(e){return ''}}
+let fotoProd='';
 function showPv(img,id,localUrl){const u=localUrl||blob(id);img.hidden=!u;if(u)img.src=u}
 
-/* ---------- impressões ---------- */
-let editImp=null;
+/* ---------- impressões (peças multipartes) ---------- */
+let editImp=null,lastPrt='';
 function filOptions(sel){
   const L=[...S.fil].sort((a,b)=>String(a.code).localeCompare(String(b.code)));
   return `<option value="">Escolha o rolo…</option>`+L.map(f=>`<option value="${esc(f.id)}"${f.id===sel?' selected':''}>${esc(f.code)} · ${esc(f.cor)} ${esc(f.mat||'')} (${gr(restOf(f,editImp?.id))})</option>`).join('');
 }
-function addItem(fid='',g=''){
-  const d=document.createElement('div');d.className='item';
-  d.innerHTML=`<label>Rolo<select class="iFid">${filOptions(fid)}</select></label><label>Gramas<input class="iG" type="number" min="0" step="0.1" value="${esc(g)}"></label><button type="button" class="ghost iDel" aria-label="Remover rolo">✕</button>`;
-  $('#items').append(d);
+function prtOptions(sel){
+  const L=[...S.prt].filter(r=>r.ativa!==false||r.id===sel).sort((a,b)=>String(a.nome).localeCompare(String(b.nome)));
+  return `<option value="">Impressora padrão</option>`+L.map(r=>`<option value="${esc(r.id)}"${r.id===sel?' selected':''}>${esc(r.nome)}</option>`).join('');
 }
-function refreshItemOptions(){for(const s of $$('.iFid')){if(document.activeElement===s)continue;const v=s.value;s.innerHTML=filOptions(v)}}
+function aceOptions(sel){
+  return `<option value="">Escolha o acessório…</option>`+[...S.ace].sort((a,b)=>String(a.nome).localeCompare(String(b.nome))).map(a=>`<option value="${esc(a.id)}"${a.id===sel?' selected':''}>${esc(a.nome)} · ${brl(aceUnit(a))} (${aceLeft(a,editImp?.id)} un)</option>`).join('');
+}
+function itemRow(fid='',g=''){return `<div class="item"><label>Rolo<select class="iFid">${filOptions(fid)}</select></label><label>Gramas<input class="iG" type="number" min="0" step="0.1" value="${esc(g)}"></label><button type="button" class="ghost iDel" aria-label="Remover rolo">✕</button></div>`}
+function plaOptions(sel){
+  const L=[...S.pla].sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  return `<option value="">Escolha a placa…</option>`+L.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.nome)} · ${fdate(p.data)} · ${esc(prtSpec(p.prt).nome)}</option>`).join('')+`<option value="__new">+ Registrar nova placa…</option>`;
+}
+function addPart(pt){
+  pt=pt||{nome:'',prt:lastPrt,min:0,itens:[{fid:'',g:''}],foto:''};
+  const isPla=pt.tipo==='placa';
+  const d=document.createElement('div');d.className='part';d.dataset.foto=isPla?'':(pt.foto||'');
+  const n=$$('#parts .part').length+1;
+  d.innerHTML=`<div class="phead"><label><span>Parte <span class="pnum">${n}</span> · nome</span><input class="pNome" value="${esc(pt.nome||'')}" placeholder="Ex.: Corpo, olhos, base…"></label><label class="pPrtL">Como foi impressa<select class="pOrig"><option value="own">Impressão só desta peça</option><option value="placa"${isPla?' selected':''}>Placa junto com outras peças</option></select></label><button type="button" class="ghost pDel" aria-label="Remover parte">✕</button></div>
+  <div class="pOwn" ${isPla?'hidden':''} style="display:grid;gap:10px">
+  <div class="g3"><label class="full" style="grid-column:auto/span 1">Impressora<select class="pPrt">${prtOptions(isPla?lastPrt:pt.prt)}</select></label><label>Horas<input class="pH" type="number" min="0" step="1" value="${isPla?0:Math.floor(num(pt.min)/60)}"></label><label>Minutos<input class="pM" type="number" min="0" max="59" step="1" value="${isPla?0:Math.round(num(pt.min)%60)}"></label></div>
+  <div class="items pItems">${(!isPla&&pt.itens?.length?pt.itens:[{fid:'',g:''}]).map(i=>itemRow(i.fid,i.g||'')).join('')}</div>
+  <div class="row"><button type="button" class="sm pAddRolo">Outro rolo nesta parte</button></div>
+  <div class="ph"><img class="pPv" alt="Print da tela desta parte" ${!isPla&&blob(pt.foto)?`src="${esc(blob(pt.foto))}"`:'hidden'}><label class="btn sm">Ler print da tela<input type="file" class="pTela" accept="image/*" hidden></label><span class="note pMsg">Preenche tempo e gramas desta parte.</span></div>
+  </div>
+  <div class="pPlaB" ${isPla?'':'hidden'} style="display:grid;gap:10px">
+  <div class="g2"><label>Placa<select class="pPla">${plaOptions(isPla?pt.pla:'')}</select></label><label>% da placa para esta peça<input class="pFr" type="number" min="0" max="100" step="0.1" value="${isPla?esc(pt.fr??''):''}" placeholder="Vazio = divide igual"></label></div>
+  <div class="row"><span class="note pInfo sp"></span><button type="button" class="sm pEditPla">Editar placa</button></div>
+  </div>`;
+  $('#parts').append(d);
+}
+function renumber(){$$('#parts .part').forEach((p,i)=>p.querySelector('.pnum').textContent=i+1)}
+function aceRow(aid='',q=1){return `<div class="item"><label>Acessório<select class="aSel">${aceOptions(aid)}</select></label><label>Por peça<input class="aQ" type="number" min="0" step="1" value="${esc(q)}"></label><button type="button" class="ghost aDel" aria-label="Remover acessório">✕</button></div>`}
+function refreshFormOptions(){
+  const keep=(sel,fn)=>{for(const s of $$(sel)){if(document.activeElement===s)continue;const v=s.value;s.innerHTML=fn(v)}};
+  keep('#parts .iFid',filOptions);keep('.pPrt',prtOptions);keep('.aSel',aceOptions);keep('.pPla',plaOptions);
+}
+function readParts(){
+  return $$('#parts .part').map(d=>{const nome=d.querySelector('.pNome').value.trim();
+    if(d.querySelector('.pOrig').value==='placa'){const fr=d.querySelector('.pFr').value.trim(),pla=d.querySelector('.pPla').value;return{tipo:'placa',nome,pla:pla==='__new'?'':pla,fr:fr===''?'':num(fr)}}
+    return{nome,prt:d.querySelector('.pPrt').value,min:num(d.querySelector('.pH').value)*60+num(d.querySelector('.pM').value),
+    itens:[...d.querySelectorAll('.pOwn .item')].map(r=>({fid:r.querySelector('.iFid').value,g:num(r.querySelector('.iG').value)})).filter(i=>i.fid||i.g),foto:d.dataset.foto||''}});
+}
+function partInfos(p){
+  const vp=viewParts(p);
+  $$('#parts .part').forEach((d,i)=>{const el=d.querySelector('.pInfo'),v=vp[i];if(!el||!v)return;d.querySelector('.pEditPla').hidden=!v.pla;
+    if(!v.placa){el.textContent='';return}
+    if(v.lost||!v.pla){el.textContent='Escolha a placa onde esta peça foi impressa.';return}
+    const L=plateLinks(v.pla,p),s=prtSpec(v.prt);
+    el.textContent=`${s.nome} · placa de ${hm(v.fullMin)} · esta peça fica com ${pct(v.share*100)} (${gr(v.itens.reduce((a,x)=>a+x.g,0))}) · ${L.length} peça(s) na placa`;
+  });
+}
 function readImp(){
-  return{...(editImp||{}),id:editImp?.id||uid(),nome:$('#iNome').value.trim(),data:$('#iData').value,cli:$('#iCli').value.trim(),qtd:Math.max(1,num($('#iQtd').value)||1),sit:$('#iSit').value,
-    min:num($('#iH').value)*60+num($('#iM').value),prep:num($('#iPrep').value),
-    itens:$$('#items .item').map(r=>({fid:r.querySelector('.iFid').value,g:num(r.querySelector('.iG').value)})).filter(i=>i.fid||i.g),
+  const partes=readParts(),o={...(editImp||{}),id:editImp?.id||uid(),nome:$('#iNome').value.trim(),data:$('#iData').value,cli:$('#iCli').value.trim(),qtd:Math.max(1,num($('#iQtd').value)||1),sit:$('#iSit').value,
+    prep:num($('#iPrep').value),partes,aces:$$('#acesF .item').map(r=>({aid:r.querySelector('.aSel').value,q:num(r.querySelector('.aQ').value)})).filter(x=>x.aid&&x.q>0),
     extra:num($('#iExtra').value),marg:$('#iMarg').value.trim()===''?'':num($('#iMarg').value),real:$('#iReal').value.trim()===''?'':num($('#iReal').value),obs:$('#iObs').value.trim(),
-    fotoTela,fotoProd,criado:editImp?.criado||Date.now()};
+    fotoProd,min:partes.reduce((s,x)=>s+x.min,0),criado:editImp?.criado||Date.now()};
+  delete o.itens;delete o.fotoTela;delete o.calc;return o;
 }
 function resetImp(p){
-  editImp=p||null;p=p||{data:today(),qtd:1,sit:'ok',min:0,prep:S.cfg.prep??10,itens:[],extra:0,marg:'',real:''};
-  $('#iNome').value=p.nome||'';$('#iData').value=p.data||today();$('#iCli').value=p.cli||'';$('#iQtd').value=p.qtd||1;$('#iSit').value=p.sit||'ok';
-  $('#iH').value=Math.floor(num(p.min)/60);$('#iM').value=Math.round(num(p.min)%60);$('#iPrep').value=p.prep??0;
+  editImp=p||null;p=p||{data:today(),qtd:1,sit:'ok',prep:S.cfg.prep??10,extra:0,marg:'',real:''};
+  $('#iNome').value=p.nome||'';$('#iData').value=p.data||today();$('#iCli').value=p.cli||'';$('#iQtd').value=p.qtd||1;$('#iSit').value=p.sit||'ok';$('#iPrep').value=p.prep??0;
   $('#iExtra').value=p.extra||0;$('#iMarg').value=p.marg??'';$('#iReal').value=p.real??'';$('#iObs').value=p.obs||'';
-  $('#items').innerHTML='';(p.itens?.length?p.itens:[{fid:'',g:''}]).forEach(i=>addItem(i.fid,i.g||''));
-  fotoTela=p.fotoTela||'';fotoProd=p.fotoProd||'';showPv($('#pvTela'),fotoTela);showPv($('#pvProd'),fotoProd);
-  $('#msgTela').textContent='Tempo e gramas são lidos e preenchidos sozinhos.';$('#msgProd').textContent='Aparece na galeria de peças.';
-  $('#impTitle').textContent=editImp?'Editar impressão':'Nova impressão';
-  $('#bSaveImp').textContent=editImp?'Salvar alterações':'Salvar impressão e baixar do estoque';
+  $('#parts').innerHTML='';(editImp?partsOf(p):[null]).forEach(addPart);
+  $('#acesF').innerHTML=(p.aces||[]).map(x=>aceRow(x.aid,x.q)).join('');
+  fotoProd=p.fotoProd||'';showPv($('#pvProd'),fotoProd);$('#msgProd').textContent=assets?'Aparece na galeria de peças.':'Fotos só são guardadas com o app aberto no Claude.';
+  $('#impTitle').textContent=editImp?'Editar peça':'Nova peça';
+  $('#bSaveImp').textContent=editImp?'Salvar alterações':'Salvar peça e baixar do estoque';
   $('#impErr').textContent='';renderPrice();
 }
 function renderPrice(){
-  const p=readImp(),c=calc(p),h=num(p.min)/60;
-  const R=[['Filamento',c.fil,p.itens.reduce((s,i)=>s+i.g,0).toLocaleString('pt-BR')+' g'],['Energia',c.ene,h.toLocaleString('pt-BR',{maximumFractionDigits:1})+' h'],['Máquina e manutenção',c.maq],['Trabalho',c.mao,p.prep+' min'],['Outros custos',c.out],['Embalagem',c.emb],['Extras',c.ext],['Reserva para falhas',c.falha,pct(S.cfg.fal)]];
+  const p=readImp(),c=calc(p);
+  $('#byPrt').innerHTML=c.by.length>1||p.partes.length>1?`<div class="meta">Por impressora</div><div class="brk" style="margin-top:6px">${c.by.map(b=>`<div><span>${esc(b.nome)} <span class="meta">${b.n} parte${b.n>1?'s':''} · ${hm(b.h*60)} · ${gr(b.g)}</span></span><b>${brl(b.fil+b.ene+b.maq)}</b></div>`).join('')}</div><div class="meta" style="margin-top:6px">${hm(c.H*60)} de máquina · pronta em ${hm(c.maxMin)} se as impressoras rodarem juntas</div>`:'';
+  const R=[['Filamento',c.fil,gr(totG(p))],['Energia',c.ene,hm(c.H*60)],['Máquinas e manutenção',c.maq],['Acessórios',c.ace],['Trabalho',c.mao,p.prep+' min'],['Outros custos',c.out+c.ext],['Embalagem',c.emb],['Reserva para falhas',c.falha,pct(S.cfg.fal)]];
   const mx=Math.max(...R.map(r=>r[1]),0.01);
   $('#brk').innerHTML=R.map(r=>`<div><span>${r[0]}${r[2]?` <span class="meta">${esc(r[2])}</span>`:''}</span><b>${brl(r[1])}</b><span class="b"><i style="width:${(r[1]/mx*100).toFixed(1)}%"></i></span></div>`).join('');
-  const warn=p.itens.filter(i=>i.fid).map(i=>{const f=filById(i.fid);return f&&i.g>restOf(f,editImp?.id)+0.01?`O rolo ${f.code} só tem ${gr(restOf(f,editImp?.id))}.`:''}).filter(Boolean);
+  partInfos(p);
+  const need={};for(const pt of p.partes)if(pt.tipo!=='placa')for(const i of pt.itens)if(i.fid)need[i.fid]=(need[i.fid]||0)+i.g;
+  const warn=Object.entries(need).map(([fid,g])=>{const f=filById(fid);return f&&g>restOf(f,editImp?.id)+0.01?`O rolo ${f.code} só tem ${gr(restOf(f,editImp?.id))}.`:''}).filter(Boolean);
+  if(p.sit!=='falha')for(const x of p.aces){const a=aceById(x.aid);if(a&&x.q*p.qtd>aceLeft(a,editImp?.id))warn.push(`Só há ${aceLeft(a,editImp?.id)} un de ${a.nome}.`)}
   $('#priceBox').innerHTML=(p.sit==='falha'
     ?`<div class="meta">Custo da falha</div><div class="big">${brl(c.custo)}</div><div class="neg">Prejuízo de ${brl(c.custo)}</div>`
     :`<div class="row" style="justify-content:space-between"><span>Custo total</span><b>${brl(c.custo)}</b></div>
@@ -617,70 +875,149 @@ function renderPrice(){
      <div class="row" style="justify-content:space-between"><span>Lucro previsto</span><b class="${c.lucro>=0?'pos':'neg'}">${brl(c.lucro)} (${pct(c.preco?c.lucro/c.preco*100:0)})</b></div>`)
     +warn.map(w=>`<div class="err">${esc(w)}</div>`).join('');
 }
-$('#fImp').addEventListener('input',renderPrice);$('#fImp').addEventListener('change',renderPrice);
-$('#items').addEventListener('click',e=>{if(e.target.closest('.iDel')){e.target.closest('.item').remove();if(!$$('#items .item').length)addItem();renderPrice()}});
-$('#bAddItem').addEventListener('click',()=>{addItem();renderPrice()});
+$('#fImp').addEventListener('input',renderPrice);$('#fImp').addEventListener('change',e=>{if(e.target.classList.contains('pPrt')&&e.target.value)lastPrt=e.target.value;renderPrice()});
+$('#parts').addEventListener('click',e=>{
+  const part=e.target.closest('.part');if(!part)return;
+  if(e.target.closest('.iDel')){const it=e.target.closest('.item');const box=it.parentElement;it.remove();if(!box.children.length)box.insertAdjacentHTML('beforeend',itemRow());renderPrice()}
+  if(e.target.closest('.pAddRolo')){part.querySelector('.pItems').insertAdjacentHTML('beforeend',itemRow());renderPrice()}
+  if(e.target.closest('.pDel')){part.remove();if(!$$('#parts .part').length)addPart();renumber();renderPrice()}
+  if(e.target.closest('.pEditPla')){const id=part.querySelector('.pPla').value;if(id&&id!=='__new')openPla(id,part)}
+});
+$('#parts').addEventListener('change',e=>{
+  const part=e.target.closest('.part');if(!part)return;
+  if(e.target.classList.contains('pOrig')){const pl=e.target.value==='placa';part.querySelector('.pOwn').hidden=pl;part.querySelector('.pPlaB').hidden=!pl;if(pl&&!S.pla.length)openPla(null,part);renderPrice()}
+  if(e.target.classList.contains('pPla')&&e.target.value==='__new')openPla(null,part);
+});
+$('#bAddPart').addEventListener('click',()=>{addPart();renderPrice();$('#parts .part:last-child .pNome').focus()});
+$('#acesF').addEventListener('click',e=>{if(e.target.closest('.aDel')){e.target.closest('.item').remove();renderPrice()}});
+$('#bAddAce').addEventListener('click',()=>{if(!S.ace.length){toast('Cadastre os acessórios na aba Estoque primeiro');return}$('#acesF').insertAdjacentHTML('beforeend',aceRow());renderPrice()});
 $('#bImpReset').addEventListener('click',()=>resetImp());
 $('#fImp').addEventListener('submit',async e=>{
   e.preventDefault();const p=readImp();
   if(!p.nome)return $('#impErr').textContent='Dê um nome à peça.';
-  if(!p.itens.length||p.itens.some(i=>!i.fid||!(i.g>0)))return $('#impErr').textContent='Escolha o rolo e informe os gramas de cada filamento.';
-  p.calc=calc(p);
-  const was=!!editImp;
-  try{await store.put('imp',p);resetImp();toast(was?'Impressão atualizada':'Impressão salva e estoque atualizado')}catch(err){$('#impErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+  if(p.partes.some(pt=>pt.tipo!=='placa'&&(!pt.itens.length||pt.itens.some(i=>!i.fid||!(i.g>0)))))return $('#impErr').textContent='Em cada parte, escolha o rolo e informe os gramas.';
+  if(p.partes.some(pt=>pt.tipo==='placa'&&!pt.pla))return $('#impErr').textContent='Escolha a placa das partes impressas junto com outras peças.';
+  p.calc=calc(p);const was=!!editImp;
+  try{await store.put('imp',p);resetImp();toast(was?'Peça atualizada':'Peça salva e estoque atualizado')}catch(err){$('#impErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
 });
-$('#iProd').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const u=URL.createObjectURL(f);showPv($('#pvProd'),'',u);const id=await upload(f,$('#msgProd'));if(id)fotoProd=id});
-$('#iTela').addEventListener('change',async e=>{
-  const file=e.target.files[0];e.target.value='';if(!file)return;
-  showPv($('#pvTela'),'',URL.createObjectURL(file));const msg=$('#msgTela');
+$('#iProd').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;showPv($('#pvProd'),'',URL.createObjectURL(f));
+  if(!assets){$('#msgProd').textContent='Fotos só são guardadas com o app aberto no Claude.';return}
+  $('#msgProd').textContent='Enviando foto…';const id=await upload(await shrink(f));if(id){fotoProd=id;$('#msgProd').textContent='Foto guardada.'}else $('#msgProd').textContent='Não foi possível guardar a foto.'});
+$('#parts').addEventListener('change',async e=>{
+  const inp=e.target.closest('.pTela');if(!inp)return;const file=inp.files[0];inp.value='';if(!file)return;
+  const part=inp.closest('.part'),msg=part.querySelector('.pMsg'),pv=part.querySelector('.pPv');
+  pv.src=URL.createObjectURL(file);pv.hidden=false;
   const small=await shrink(file);
-  const up=assets?assets.upload(small).then(r=>{fotoTela=r.id}).catch(()=>{}):Promise.resolve();
-  if(!sample){msg.textContent='A leitura automática não está disponível aqui. Preencha tempo e gramas abaixo.';await up;return}
+  const up=upload(small).then(id=>{if(id)part.dataset.foto=id});
+  if(!sample){msg.textContent='Leitura automática indisponível aqui. Preencha tempo e gramas.';await up;return}
   msg.textContent='Lendo a foto…';
   try{
-    const lim=await sample.limits?.();if(lim&&!lim.images){msg.textContent='A leitura de imagens não está disponível. Preencha manualmente.';return}
-    const out=await sample.json(`Você recebe a foto ou captura de tela de um fatiador de impressão 3D (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura etc.) ou da tela de uma impressora 3D, mostrando o resumo de uma impressão.
-Extraia: tempo total de impressão em minutos; filamento total em gramas; e, se aparecer, a lista de filamentos com gramas e cor de cada um; e o nome do arquivo/peça se aparecer.
-Responda somente com JSON no formato {"tempo_min": number|null, "gramas_total": number|null, "filamentos": [{"cor": string, "gramas": number}], "nome": string|null}.
-Use ponto como separador decimal. Se um valor não estiver legível, use null.`,{images:[small],modelTier:'default'});
+    const lim=await sample.limits?.();if(lim&&!lim.images){msg.textContent='Leitura de imagens indisponível. Preencha manualmente.';await up;return}
+    const out=await sample.json(OCR,{images:[small],modelTier:'default'});
     const t=num(out?.tempo_min),g=num(out?.gramas_total),fl=Array.isArray(out?.filamentos)?out.filamentos.filter(x=>num(x?.gramas)>0):[];
-    if(t){$('#iH').value=Math.floor(t/60);$('#iM').value=Math.round(t%60)}
-    if(out?.nome&&!$('#iNome').value.trim())$('#iNome').value=String(out.nome).slice(0,80);
-    if(fl.length>1){while($$('#items .item').length<fl.length)addItem();fl.forEach((x,i)=>{$$('#items .item')[i].querySelector('.iG').value=num(x.gramas)})}
-    else if(g||fl.length){$$('#items .item')[0].querySelector('.iG').value=g||num(fl[0].gramas)}
+    if(t){part.querySelector('.pH').value=Math.floor(t/60);part.querySelector('.pM').value=Math.round(t%60)}
+    if(out?.nome&&!part.querySelector('.pNome').value.trim())part.querySelector('.pNome').value=String(out.nome).slice(0,60);
+    const box=part.querySelector('.pItems');
+    if(fl.length>1){while(box.children.length<fl.length)box.insertAdjacentHTML('beforeend',itemRow());fl.forEach((x,i)=>{box.children[i].querySelector('.iG').value=num(x.gramas)})}
+    else if(g||fl.length)box.children[0].querySelector('.iG').value=g||num(fl[0].gramas);
     const cores=fl.map(x=>String(x.cor||'')).filter(Boolean);
-    msg.textContent=(t||g||fl.length)?`Lido: ${t?hm(t):'tempo não encontrado'} · ${g?g.toLocaleString('pt-BR')+' g':fl.length?fl.map(x=>num(x.gramas)+' g').join(' + '):'gramas não encontrados'}${cores.length?' · cores: '+cores.join(', '):''}. Confira e escolha o rolo.`:'Não encontrei tempo nem gramas na foto. Preencha manualmente.';
+    msg.textContent=(t||g||fl.length)?`Lido: ${t?hm(t):'sem tempo'} · ${g?g.toLocaleString('pt-BR')+' g':fl.length?fl.map(x=>num(x.gramas)+' g').join(' + '):'sem gramas'}${cores.length?' · cores: '+cores.join(', '):''}. Confira e escolha o rolo.`:'Não encontrei tempo nem gramas. Preencha manualmente.';
     renderPrice();
-  }catch(err){msg.textContent=err?.code==='not_granted'?'Leitura de foto não autorizada. Preencha manualmente.':err?.code==='rate_limited'?'Muitas leituras seguidas. Tente de novo em instantes.':'Não consegui ler a foto. Preencha manualmente.'}
+  }catch(err){msg.textContent=err?.code==='not_granted'?'Leitura não autorizada. Preencha manualmente.':err?.code==='rate_limited'?'Muitas leituras seguidas. Tente de novo em instantes.':'Não consegui ler a foto. Preencha manualmente.'}
   await up;
 });
+function partsCell(p){
+  return viewParts(p).map(pt=>{const s=prtSpec(pt.prt);return `<div>${pt.nome?`<b>${esc(pt.nome)}</b> · `:''}<span class="meta">${esc(s.nome)}${pt.placa?' · '+(pt.lost?'placa excluída':pct(pt.share*100)+' da placa'):''}</span> ${(pt.itens||[]).map(i=>{const f=filById(i.fid);return `<span style="white-space:nowrap"><span class="dot" style="background:${f&&hexOk(f.hex)?f.hex:'#999'}"></span>${esc(f?f.code:'?')} ${gr(i.g)}</span>`}).join(' ')}</div>`}).join('')+
+    ((p.aces||[]).length?`<div class="meta">+ ${(p.aces||[]).map(x=>esc((aceById(x.aid)?.nome||'acessório')+' ×'+x.q)).join(', ')}</div>`:'');
+}
 function renderImps(){
   const q=$('#qImp').value.trim().toLowerCase();
-  const L=[...S.imp].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0)).filter(p=>!q||[p.nome,p.cli,...(p.itens||[]).map(i=>filById(i.fid)?.code)].join(' ').toLowerCase().includes(q));
+  const L=[...S.imp].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0)).filter(p=>!q||[p.nome,p.cli,...viewParts(p).flatMap(pt=>[pt.nome,pt.plaNome,prtSpec(pt.prt).nome,...(pt.itens||[]).map(i=>filById(i.fid)?.code)])].join(' ').toLowerCase().includes(q));
   $('#tImp tbody').innerHTML=L.length?L.map(p=>{const c=C(p);
-    const fl=(p.itens||[]).map(i=>{const f=filById(i.fid);return `<div><span class="dot" style="background:${f&&hexOk(f.hex)?f.hex:'#999'}"></span>${esc(f?f.code:'?')} · ${gr(i.g)}</div>`}).join('');
-    return `<tr><td>${fdate(p.data)}</td><td><b>${esc(p.nome)}</b>${num(p.qtd)>1?` <span class="meta">×${esc(p.qtd)}</span>`:''}${p.cli?`<div class="meta">${esc(p.cli)}</div>`:''}${p.sit==='falha'?'<div class="neg">Falhou</div>':''}</td><td>${fl}</td><td class="n">${hm(p.min)}</td><td class="n">${brl(c.custo)}</td><td class="n">${p.sit==='falha'?'—':brl(c.sug)}</td><td class="n">${p.sit==='falha'?'—':soldOf(p.id)+' de '+(num(p.qtd)||1)}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-edit="${esc(p.id)}">Editar</button><button type="button" class="ghost" data-del="${esc(p.id)}">Excluir</button></div></td></tr>`}).join('')
-    :`<tr><td colspan="8" class="meta">${S.imp.length?'Nenhuma impressão com essa busca.':'Nenhuma impressão registrada ainda. Use o formulário acima.'}</td></tr>`;
+    return `<tr><td>${fdate(p.data)}</td><td><b>${esc(p.nome)}</b>${num(p.qtd)>1?` <span class="meta">×${esc(p.qtd)}</span>`:''}${p.cli?`<div class="meta">${esc(p.cli)}</div>`:''}${p.sit==='falha'?'<div class="neg">Falhou</div>':''}</td><td>${partsCell(p)}</td><td class="n">${hm(totMin(p))}</td><td class="n">${brl(c.custo)}</td><td class="n">${p.sit==='falha'?'—':brl(c.sug)}</td><td class="n">${p.sit==='falha'?'—':soldOf(p.id)+' de '+(num(p.qtd)||1)}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-edit="${esc(p.id)}">Editar</button><button type="button" class="ghost" data-del="${esc(p.id)}">Excluir</button></div></td></tr>`}).join('')
+    :`<tr><td colspan="8" class="meta">${S.imp.length?'Nenhuma peça com essa busca.':'Nenhuma peça registrada ainda. Use o formulário acima.'}</td></tr>`;
 }
 $('#qImp').addEventListener('input',renderImps);
 function editImpById(id){const p=impById(id);if(!p)return;location.hash='impressoes';resetImp(p);setTimeout(()=>$('#fImp').scrollIntoView({behavior:'smooth'}),50)}
-async function delImp(id){const p=impById(id);if(!p)return;await store.del('imp',p.id);if(editImp?.id===p.id)resetImp();toast('Impressão excluída, filamento devolvido ao estoque',()=>store.put('imp',p))}
+async function delImp(id){const p=impById(id);if(!p)return;await store.del('imp',p.id);if(editImp?.id===p.id)resetImp();toast('Peça excluída, filamento e acessórios devolvidos ao estoque',()=>store.put('imp',p))}
 $('#tImp').addEventListener('click',e=>{const ed=e.target.closest('[data-edit]'),dl=e.target.closest('[data-del]');if(ed)editImpById(ed.dataset.edit);if(dl)delImp(dl.dataset.del)});
+
+/* ---------- placas compartilhadas ---------- */
+function plaCost(pl){const s=prtSpec(pl.prt),h=num(pl.min)/60;let f=0;for(const i of pl.itens||[]){const r=filById(i.fid);if(r)f+=num(i.g)*precoG(r)}return f+s.w/1000*h*num(S.cfg.kwh)+((s.vida?s.preco/s.vida:0)+s.man)*h}
+function renderPlas(){
+  const L=[...S.pla].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0));
+  $('#tPla tbody').innerHTML=L.length?L.map(pl=>{const lk=plateLinks(pl.id),free=plateFree(pl.id);
+    return `<tr><td>${fdate(pl.data)}</td><td><b>${esc(pl.nome)}</b></td><td>${esc(prtSpec(pl.prt).nome)}</td><td class="n">${hm(pl.min)}</td><td>${(pl.itens||[]).map(i=>{const f=filById(i.fid);return `<span style="white-space:nowrap"><span class="dot" style="background:${f&&hexOk(f.hex)?f.hex:'#999'}"></span>${esc(f?f.code:'?')} ${gr(i.g)}</span>`}).join(' ')}</td><td>${lk.map(l=>`<div>${esc(l.p.nome)} · ${pct(shareOf({pla:pl.id,fr:l.fr},null)*100)}</div>`).join('')||'<span class="meta">nenhuma ainda</span>'}${free>0.05?`<div class="err">${pct(free)} sem peça</div>`:free<-0.05?`<div class="err">passou ${pct(-free)} de 100%</div>`:''}</td><td class="n">${brl(plaCost(pl))}</td><td><button type="button" class="ghost" data-pla="${esc(pl.id)}">Editar</button></td></tr>`}).join('')
+    :`<tr><td colspan="8" class="meta">Nenhuma placa compartilhada. Use quando peças diferentes saem da mesma impressão.</td></tr>`;
+}
+let editPla=null,plaPart=null,plaFoto='';
+function openPla(id,part){
+  editPla=id?plaById(id):null;plaPart=part||null;const pl=editPla||{data:$('#iData').value||today(),prt:lastPrt,min:0,itens:[{fid:'',g:''}]};
+  $('#lNome').value=pl.nome||'';$('#lData').value=pl.data||today();$('#lPrt').innerHTML=prtOptions(pl.prt);
+  $('#lH').value=Math.floor(num(pl.min)/60);$('#lM').value=Math.round(num(pl.min)%60);$('#lObs').value=pl.obs||'';
+  $('#plaItems').innerHTML=(pl.itens?.length?pl.itens:[{fid:'',g:''}]).map(i=>itemRow(i.fid,i.g||'')).join('');
+  plaFoto=pl.foto||'';showPv($('#lPv'),plaFoto);$('#lMsg').textContent='Preenche tempo e gramas da placa.';
+  const lk=editPla?plateLinks(editPla.id):[];
+  $('#plaLinks').innerHTML=lk.length?`<fieldset style="margin:0"><legend>Peças nesta placa</legend>${lk.map(l=>`<div>${esc(l.p.nome)} · ${pct(shareOf({pla:editPla.id,fr:l.fr},null)*100)}${l.fr===''||l.fr==null?' (divisão igual)':''}</div>`).join('')}</fieldset>`:'';
+  $('#plaTitle').textContent=editPla?'Placa: '+pl.nome:'Registrar placa';$('#bDelPla').hidden=!editPla;$('#plaErr').textContent='';
+  $('#ovPla').classList.add('on');$('#lNome').focus();
+}
+$('#ovPla').addEventListener('closed',()=>{if(plaPart){const s=plaPart.querySelector('.pPla');if(s.value==='__new')s.value=''}plaPart=null;renderPrice()});
+$('#fPla').addEventListener('click',e=>{if(e.target.closest('.iDel')){const it=e.target.closest('.item');it.remove();if(!$('#plaItems').children.length)$('#plaItems').insertAdjacentHTML('beforeend',itemRow())}});
+$('#bPlaRolo').addEventListener('click',()=>$('#plaItems').insertAdjacentHTML('beforeend',itemRow()));
+$('#fPla').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const o={...(editPla||{}),id:editPla?.id||uid(),nome:$('#lNome').value.trim(),data:$('#lData').value,prt:$('#lPrt').value,min:num($('#lH').value)*60+num($('#lM').value),
+    itens:[...$$('#plaItems .item')].map(r=>({fid:r.querySelector('.iFid').value,g:num(r.querySelector('.iG').value)})).filter(i=>i.fid||i.g),foto:plaFoto,obs:$('#lObs').value.trim(),criado:editPla?.criado||Date.now()};
+  if(!o.nome)return $('#plaErr').textContent='Dê um nome à placa.';
+  if(!o.itens.length||o.itens.some(i=>!i.fid||!(i.g>0)))return $('#plaErr').textContent='Escolha o rolo e informe os gramas da placa inteira.';
+  if(o.prt)lastPrt=o.prt;
+  try{await store.put('pla',o);
+    const part=plaPart;plaPart=null;$('#ovPla').classList.remove('on');
+    if(part){const s=part.querySelector('.pPla');s.innerHTML=plaOptions(o.id);s.value=o.id;if(!part.querySelector('.pNome').value.trim())part.querySelector('.pNome').value='';}
+    renderPrice();toast('Placa salva e filamento baixado do estoque');
+  }catch(err){$('#plaErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+});
+$('#bDelPla').addEventListener('click',async()=>{
+  const pl=editPla,b=$('#bDelPla');if(!pl)return;const n=plateLinks(pl.id).length;
+  if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=`Confirmar: ${n} peça(s) perdem esse custo`;return}
+  b.dataset.sure='';b.textContent='Excluir placa';
+  await store.del('pla',pl.id);plaPart=null;$('#ovPla').classList.remove('on');toast('Placa excluída',()=>store.put('pla',pl));
+});
+$('#bNewPla').addEventListener('click',()=>openPla());
+$('#tPla').addEventListener('click',e=>{const b=e.target.closest('[data-pla]');if(b)openPla(b.dataset.pla)});
+$('#lTela').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  showPv($('#lPv'),'',URL.createObjectURL(file));const msg=$('#lMsg'),small=await shrink(file);
+  const up=upload(small).then(id=>{if(id)plaFoto=id});
+  if(!sample){msg.textContent='Leitura automática indisponível aqui.';await up;return}
+  msg.textContent='Lendo a foto…';
+  try{const out=await sample.json(OCR,{images:[small],modelTier:'default'});
+    const t=num(out?.tempo_min),g=num(out?.gramas_total),fl=Array.isArray(out?.filamentos)?out.filamentos.filter(x=>num(x?.gramas)>0):[];
+    if(t){$('#lH').value=Math.floor(t/60);$('#lM').value=Math.round(t%60)}
+    if(out?.nome&&!$('#lNome').value.trim())$('#lNome').value=String(out.nome).slice(0,60);
+    const box=$('#plaItems');
+    if(fl.length>1){while(box.children.length<fl.length)box.insertAdjacentHTML('beforeend',itemRow());fl.forEach((x,i)=>{box.children[i].querySelector('.iG').value=num(x.gramas)})}
+    else if(g||fl.length)box.children[0].querySelector('.iG').value=g||num(fl[0].gramas);
+    msg.textContent=(t||g||fl.length)?`Lido: ${t?hm(t):'sem tempo'} · ${g?g.toLocaleString('pt-BR')+' g':fl.map(x=>num(x.gramas)+' g').join(' + ')}. Confira e escolha os rolos.`:'Não encontrei tempo nem gramas.';
+  }catch(err){msg.textContent='Não consegui ler a foto. Preencha manualmente.'}
+  await up;
+});
 
 /* ---------- peças (galeria) ---------- */
 function thumbHtml(p){
-  const u=blob(p.fotoProd);if(u)return `<img src="${esc(u)}" alt="${esc(p.nome)}" loading="lazy">`;
-  const cs=(p.itens||[]).map(i=>filById(i.fid)).filter(Boolean).map(f=>hexOk(f.hex)?f.hex:'#999');
-  return `<svg viewBox="0 0 120 90" width="60%" aria-hidden="true">${(cs.length?cs:['#999']).slice(0,4).map((c,i,a)=>`<path d="M${30+i*8} ${70-i*6} l30 -14 l30 14 l-30 14z" fill="${c}" stroke="rgb(0 0 0/.25)"/>`).join('')}</svg>`;
+  const u=blob(p.fotoProd)||blob(viewParts(p).find(pt=>pt.foto)?.foto);if(u)return `<img src="${esc(u)}" alt="${esc(p.nome)}" loading="lazy">`;
+  const cs=viewParts(p).flatMap(pt=>(pt.itens||[]).map(i=>filById(i.fid))).filter(Boolean).map(f=>hexOk(f.hex)?f.hex:'#999');
+  return `<svg viewBox="0 0 120 90" width="60%" aria-hidden="true">${(cs.length?cs:['#999']).slice(0,4).map((c,i)=>`<path d="M${30+i*8} ${70-i*6} l30 -14 l30 14 l-30 14z" fill="${c}" stroke="rgb(0 0 0/.25)"/>`).join('')}</svg>`;
 }
 function renderGal(){
   const q=$('#qGal').value.trim().toLowerCase(),f=$('#fGal').value;
   const L=[...S.imp].sort((a,b)=>(b.data||'').localeCompare(a.data||'')).filter(p=>{const av=availOf(p);
     if(f==='stock'&&!av)return false;if(f==='sold'&&(av||p.sit==='falha'))return false;if(f==='falha'&&p.sit!=='falha')return false;
     return !q||[p.nome,p.cli].join(' ').toLowerCase().includes(q)});
-  if(!S.imp.length){$('#gal').innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma peça ainda</h3><p>Cada impressão registrada aparece aqui, com a foto da peça, a foto da tela, o custo e o lucro.</p></div>`;return}
-  $('#gal').innerHTML=L.length?L.map(p=>{const c=C(p),av=availOf(p),tot=num(p.qtd)||1;
-    return `<button type="button" class="card" data-pc="${esc(p.id)}"><div class="thumb">${thumbHtml(p)}<span class="stk${av?'':' z'}">${p.sit==='falha'?'Falhou':av?av+' de '+tot+' à venda':'Esgotada'}</span></div><div class="cb"><b>${esc(p.nome)}</b><span class="meta">${fdate(p.data)}${p.cli?' · '+esc(p.cli):''} · ${hm(p.min)} · ${gr((p.itens||[]).reduce((s,i)=>s+num(i.g),0))}</span><div class="row"><span>Custo/peça <b>${brl(c.unitCusto)}</b></span>${p.sit==='falha'?'':`<span>Preço <b>${brl(c.unitPreco)}</b></span>`}</div></div></button>`}).join('')
+  if(!S.imp.length){$('#gal').innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma peça ainda</h3><p>Cada peça registrada aparece aqui, com as fotos, as partes de cada impressora, o custo e o lucro.</p></div>`;return}
+  $('#gal').innerHTML=L.length?L.map(p=>{const c=C(p),av=availOf(p),tot=num(p.qtd)||1,np=partsOf(p).length;
+    return `<button type="button" class="card" data-pc="${esc(p.id)}"><div class="thumb">${thumbHtml(p)}<span class="stk${av?'':' z'}">${p.sit==='falha'?'Falhou':av?av+' de '+tot+' à venda':'Esgotada'}</span></div><div class="cb"><b>${esc(p.nome)}</b><span class="meta">${fdate(p.data)}${p.cli?' · '+esc(p.cli):''} · ${np} parte${np>1?'s':''} · ${hm(totMin(p))} · ${gr(totG(p))}</span><div class="row"><span>Custo/peça <b>${brl(c.unitCusto)}</b></span>${p.sit==='falha'?'':`<span>Preço <b>${brl(c.unitPreco)}</b></span>`}</div></div></button>`}).join('')
     :`<div class="empty" style="grid-column:1/-1">Nenhuma peça com esse filtro.</div>`;
 }
 $('#qGal').addEventListener('input',renderGal);$('#fGal').addEventListener('change',renderGal);
@@ -689,26 +1026,25 @@ function openPc(id){
   const p=impById(id);if(!p)return;const c=C(p),vs=S.ven.filter(v=>v.impId===p.id);
   let rec=0,luc=0;for(const v of vs){const k=vcalc(v);rec+=k.rec;luc+=k.lucro}
   $('#pcTitle').textContent=p.nome;
-  const ph=(id,t)=>blob(id)?`<figure style="margin:0"><img src="${esc(blob(id))}" alt="${t}" style="border-radius:10px;width:100%;max-height:340px;object-fit:contain;background:var(--soft)"><figcaption class="meta">${t}</figcaption></figure>`:`<div class="empty">${t}: sem foto</div>`;
-  const R=[['Filamento',c.fil],['Energia',c.ene],['Máquina e manutenção',c.maq],['Trabalho',c.mao],['Outros',c.out],['Embalagem',c.emb],['Extras',c.ext],['Falhas',c.falha]];
-  $('#pcBody').innerHTML=`<div class="photos">${ph(p.fotoProd,'Foto da peça')}${ph(p.fotoTela,'Tela de tempo e filamento')}</div>
-  <div class="g2" style="margin-top:18px">
-    <div><fieldset style="margin:0"><legend>Impressão</legend>
-      <div class="meta">${fdate(p.data)}${p.cli?' · '+esc(p.cli):''}</div>
-      <p style="margin:6px 0">${hm(p.min)} de impressão · ${esc(p.prep||0)} min de preparo · ${esc(num(p.qtd)||1)} peça(s)</p>
-      ${(p.itens||[]).map(i=>{const f=filById(i.fid);return `<div><span class="dot" style="background:${f&&hexOk(f.hex)?f.hex:'#999'}"></span>${esc(f?f.code+' '+f.cor+' '+(f.mat||''):'Rolo excluído')} · ${gr(i.g)}</div>`}).join('')}
-      ${p.obs?`<p class="meta">${esc(p.obs)}</p>`:''}
-    </fieldset></div>
-    <div><fieldset style="margin:0"><legend>Custos</legend><div class="brk">${R.filter(r=>r[1]>0.004).map(r=>`<div><span>${r[0]}</span><b>${brl(r[1])}</b></div>`).join('')}</div>
+  const img=(id,t)=>blob(id)?`<img src="${esc(blob(id))}" alt="${esc(t)}" style="border-radius:10px;width:100%;max-height:320px;object-fit:contain;background:var(--soft)">`:'';
+  const R=[['Filamento',c.fil],['Energia',c.ene],['Máquinas e manutenção',c.maq],['Acessórios',c.ace],['Trabalho',c.mao],['Outros',c.out+c.ext],['Embalagem',c.emb],['Falhas',c.falha]];
+  $('#pcBody').innerHTML=`${blob(p.fotoProd)?`<figure style="margin:0 0 16px">${img(p.fotoProd,'Foto da peça')}<figcaption class="meta">Peça pronta</figcaption></figure>`:''}
+  <div class="meta">${fdate(p.data)}${p.cli?' · '+esc(p.cli):''} · ${esc(num(p.qtd)||1)} peça(s) · ${hm(c.H*60)} de máquina · ${esc(p.prep||0)} min de montagem</div>
+  <fieldset><legend>Partes</legend><div class="g2">${viewParts(p).map((pt,i)=>{const s=prtSpec(pt.prt);return `<div class="part"><b>Parte ${i+1}${pt.nome?' · '+esc(pt.nome):''}</b><span class="meta">${esc(s.nome)} · ${pt.placa?(pt.lost?'placa excluída':`${pct(pt.share*100)} da placa “${esc(pt.plaNome)}” (${hm(pt.fullMin)})`):hm(pt.min)}</span>${(pt.itens||[]).map(it=>{const f=filById(it.fid);return `<div><span class="dot" style="background:${f&&hexOk(f.hex)?f.hex:'#999'}"></span>${esc(f?f.code+' '+f.cor+' '+(f.mat||''):'Rolo excluído')} · ${gr(it.g)}</div>`}).join('')}${img(pt.foto,'Tela da parte '+(i+1))}</div>`}).join('')}</div></fieldset>
+  ${(p.aces||[]).length?`<fieldset><legend>Acessórios</legend>${(p.aces||[]).map(x=>{const a=aceById(x.aid);return `<div>${esc(a?a.nome:'Acessório excluído')} · ${esc(x.q)} por peça${a?' · '+brl(aceUnit(a)*x.q*(num(p.qtd)||1)):''}</div>`}).join('')}</fieldset>`:''}
+  <div class="g2" style="margin-top:4px">
+    <fieldset><legend>Por impressora</legend><div class="brk">${c.by.map(b=>`<div><span>${esc(b.nome)} <span class="meta">${hm(b.h*60)} · ${gr(b.g)}</span></span><b>${brl(b.fil+b.ene+b.maq)}</b></div>`).join('')}</div></fieldset>
+    <fieldset><legend>Custos</legend><div class="brk">${R.filter(r=>r[1]>0.004).map(r=>`<div><span>${r[0]}</span><b>${brl(r[1])}</b></div>`).join('')}</div>
       <div class="price"><div class="row" style="justify-content:space-between"><span>Custo total</span><b>${brl(c.custo)}</b></div>
       ${p.sit==='falha'?'<div class="neg">Impressão falhou</div>':`<div class="row" style="justify-content:space-between"><span>Preço por peça</span><b>${brl(c.unitPreco)}</b></div><div class="row" style="justify-content:space-between"><span>Lucro previsto</span><b class="${c.lucro>=0?'pos':'neg'}">${brl(c.lucro)}</b></div>`}</div>
-    </fieldset></div>
+    </fieldset>
   </div>
+  ${p.obs?`<p class="meta">${esc(p.obs)}</p>`:''}
   ${p.sit==='falha'?'':`<fieldset><legend>Vendas desta peça</legend>
     <p style="margin:0 0 8px">${soldOf(p.id)} de ${num(p.qtd)||1} vendidas · receita <b>${brl(rec)}</b> · lucro <b class="${luc>=0?'pos':'neg'}">${brl(luc)}</b></p>
     ${vs.map(v=>`<div class="meta">${fdate(v.data)} · ${esc(v.qtd)}× ${brl(num(v.unit))} · ${esc(v.cli||v.canal||'')}${v.pago===false?' · pendente':''}</div>`).join('')}
   </fieldset>`}
-  <div class="row" style="margin-top:18px">${p.sit!=='falha'&&availOf(p)?`<button class="pri" type="button" data-sell="${esc(p.id)}">Registrar venda</button>`:''}<button type="button" data-edit="${esc(p.id)}">Editar impressão</button></div>`;
+  <div class="row" style="margin-top:18px">${p.sit!=='falha'&&availOf(p)?`<button class="pri" type="button" data-sell="${esc(p.id)}">Registrar venda</button>`:''}<button type="button" data-edit="${esc(p.id)}">Editar peça</button></div>`;
   $('#ovPc').classList.add('on');
 }
 $('#pcBody').addEventListener('click',e=>{const s=e.target.closest('[data-sell]'),ed=e.target.closest('[data-edit]');
@@ -719,7 +1055,7 @@ $('#pcBody').addEventListener('click',e=>{const s=e.target.closest('[data-sell]'
 let editVen=null;
 function venImpOptions(sel){
   const L=[...S.imp].filter(p=>p.sit!=='falha'&&(availOf(p,editVen?.id)>0||p.id===sel)).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
-  return `<option value="">Peça sem impressão registrada</option>`+L.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.nome)} · ${fdate(p.data)} · ${availOf(p,editVen?.id)} disponível(is)</option>`).join('');
+  return `<option value="">Peça sem registro de impressão</option>`+L.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.nome)} · ${fdate(p.data)} · ${availOf(p,editVen?.id)} disponível(is)</option>`).join('');
 }
 function resetVen(v,impId){
   editVen=v||null;
@@ -751,7 +1087,7 @@ function renderVenCalc(){
   const p=impById(v.impId),av=p?availOf(p,editVen?.id):null;
   $('#venBrk').innerHTML=R.map(r=>`<div><span>${r[0]}</span><b>${brl(r[1])}</b></div>`).join('')+
     `<div class="price"><div class="meta">Lucro desta venda</div><div class="big" style="color:${k.lucro>=0?'var(--acc)':'var(--bad)'}">${brl(k.lucro)}</div><div class="meta">${pct(k.rec?k.lucro/k.rec*100:0)} da receita</div></div>`+
-    (p&&v.qtd>av?`<p class="err">Só há ${av} peça(s) disponível(is) dessa impressão.</p>`:'');
+    (p&&v.qtd>av?`<p class="err">Só há ${av} peça(s) disponível(is) desse registro.</p>`:'');
 }
 $('#fVen').addEventListener('input',renderVenCalc);$('#fVen').addEventListener('change',renderVenCalc);
 $('#bVenReset').addEventListener('click',()=>resetVen());
@@ -765,13 +1101,11 @@ $('#fVen').addEventListener('submit',async e=>{
 function inPer(d){
   const per=$('#vPer').value,t=new Date(),ym=today().slice(0,7);d=d||'';
   if(per==='m')return d.slice(0,7)===ym;
-  if(per==='pm'){const p=new Date(t.getFullYear(),t.getMonth()-1,1);return d.slice(0,7)===ymd(p).slice(0,7)}
+  if(per==='pm')return d.slice(0,7)===ymd(new Date(t.getFullYear(),t.getMonth()-1,1)).slice(0,7);
   if(per==='y')return d.slice(0,4)===ym.slice(0,4);return true;
 }
-function bars(el,M,lab){
-  const ks=Object.keys(M).sort((a,b)=>M[b].v-M[a].v).slice(0,8),mx=Math.max(...ks.map(k=>M[k].v),1);
-  el.innerHTML=ks.length?ks.map(k=>`<div class="br"><span>${esc(lab?lab(k):k)}</span><span class="t"><i style="width:${(M[k].v/mx*100).toFixed(1)}%"></i><u style="width:${(Math.max(0,M[k].l)/mx*100).toFixed(1)}%"></u></span><span class="v"><b>${brl(M[k].v)}</b><br><span class="${M[k].l>=0?'pos':'neg'}">${brl(M[k].l)}</span></span></div>`).join(''):'<div class="meta">Sem vendas no período.</div>';
-}
+function barRows(ks,M,lab){const mx=Math.max(...ks.map(k=>M[k].v),1);return ks.map(k=>`<div class="br"><span>${esc(lab?lab(k):k)}</span><span class="t"><i style="width:${(M[k].v/mx*100).toFixed(1)}%"></i><u style="width:${(Math.max(0,M[k].l)/mx*100).toFixed(1)}%"></u></span><span class="v"><b>${brl(M[k].v)}</b><br><span class="${M[k].l>=0?'pos':'neg'}">${brl(M[k].l)}</span></span></div>`).join('')}
+function bars(el,M){const ks=Object.keys(M).sort((a,b)=>M[b].v-M[a].v).slice(0,8);el.innerHTML=ks.length?barRows(ks,M):'<div class="meta">Sem vendas no período.</div>'}
 function renderVen(){
   const sel=$('#vImp');if(document.activeElement!==sel){const v=sel.value;sel.innerHTML=venImpOptions(v);sel.value=v}
   $('#clis').innerHTML=opts([...S.ven.map(v=>v.cli),...S.imp.map(p=>p.cli)]);
@@ -784,8 +1118,8 @@ function renderVen(){
   $('#venKpis').innerHTML=K.map(k=>`<div class="kpi${k[2]?' hot':''}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
   bars($('#rCli'),by.cli);bars($('#rCanal'),by.canal);bars($('#rProd'),by.prod);
   const M={};for(const v of S.ven){const k=(v.data||'').slice(0,7);if(!k)continue;const c=vcalc(v);M[k]=M[k]||{v:0,l:0};M[k].v+=c.rec;M[k].l+=c.lucro}
-  const ks=Object.keys(M).sort().slice(-6),mx=Math.max(...ks.map(k=>M[k].v),1);
-  $('#rMes').innerHTML=ks.length?ks.map(k=>`<div class="br"><span>${MN[+k.slice(5)-1]}/${k.slice(2,4)}</span><span class="t"><i style="width:${(M[k].v/mx*100).toFixed(1)}%"></i><u style="width:${(Math.max(0,M[k].l)/mx*100).toFixed(1)}%"></u></span><span class="v"><b>${brl(M[k].v)}</b><br><span class="${M[k].l>=0?'pos':'neg'}">${brl(M[k].l)}</span></span></div>`).join(''):'<div class="meta">Nenhuma venda registrada ainda.</div>';
+  const ks=Object.keys(M).sort().slice(-6);
+  $('#rMes').innerHTML=ks.length?barRows(ks,M,k=>MN[+k.slice(5)-1]+'/'+k.slice(2,4)):'<div class="meta">Nenhuma venda registrada ainda.</div>';
   const q=$('#qVen').value.trim().toLowerCase();
   const L=[...S.ven].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0)).filter(v=>!q||[v.prod,v.cli,v.canal].join(' ').toLowerCase().includes(q));
   $('#tVen tbody').innerHTML=L.length?L.map(v=>{const k=vcalc(v);return `<tr><td>${fdate(v.data)}</td><td><b>${esc(v.prod)}</b>${v.canal?`<div class="meta">${esc(v.canal)}</div>`:''}</td><td>${esc(v.cli||'')}</td><td class="n">${esc(v.qtd)}</td><td class="n">${brl(k.rec)}</td><td class="n ${k.lucro>=0?'pos':'neg'}">${brl(k.lucro)}</td><td>${v.pago===false?`<button type="button" class="ghost" data-pay="${esc(v.id)}"><span class="tag p">A receber</span></button>`:'<span class="tag">Pago</span>'}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-vedit="${esc(v.id)}">Editar</button><button type="button" class="ghost" data-vdel="${esc(v.id)}">Excluir</button></div></td></tr>`}).join('')
@@ -800,13 +1134,13 @@ $('#tVen').addEventListener('click',async e=>{
 });
 
 /* ---------- custos ---------- */
-const CF={w:'cW',kwh:'cKwh',imp:'cImp',vida:'cVida',man:'cMan',mao:'cMao',prep:'cPrep',fal:'cFal',emb:'cEmb',tax:'cTax',impo:'cImpo',marg:'cMarg',minMat:'cMin'};
+const CF={kwh:'cKwh',mao:'cMao',prep:'cPrep',fal:'cFal',emb:'cEmb',tax:'cTax',impo:'cImpo',marg:'cMarg',minMat:'cMin',w:'cW',imp:'cImp',vida:'cVida',man:'cMan'};
 function otherRow(o){return `<div class="item" style="grid-template-columns:minmax(0,1fr) 100px 120px 44px"><label>Custo<input class="oN" value="${esc(o.n||'')}" placeholder="Ex.: Aluguel"></label><label>R$<input class="oV" type="number" min="0" step="0.01" value="${esc(o.v??'')}"></label><label>Como<select class="oT"><option value="hora"${o.t==='hora'?' selected':''}>por hora</option><option value="peca"${o.t==='peca'?' selected':''}>por peça</option><option value="mes"${o.t==='mes'?' selected':''}>por mês</option></select></label><button type="button" class="ghost oDel" aria-label="Remover custo">✕</button></div>`}
 function fillCfg(){
   if($('#fCfg').contains(document.activeElement))return;
   for(const[k,el]of Object.entries(CF))$('#'+el).value=S.cfg[k]??'';
   $('#others').innerHTML=(S.cfg.outros||[]).map(otherRow).join('');
-  $('#cfgMsg').textContent=`Custos mensais rateados por ${Math.round(monthlyHours())} h de impressão/mês (média dos últimos 90 dias).`;
+  $('#cfgMsg').textContent=`Custos mensais rateados por ${Math.round(monthlyHours())} h de máquina/mês (média dos últimos 90 dias).`;
 }
 let cfgT=null,cfgBusy=false;
 function readCfg(){const c={...S.cfg};for(const[k,el]of Object.entries(CF))c[k]=num($('#'+el).value);c.outros=$$('#others .item').map(r=>({n:r.querySelector('.oN').value.trim(),v:num(r.querySelector('.oV').value),t:r.querySelector('.oT').value}));return c}
@@ -821,7 +1155,7 @@ async function saveFile(name,text,type){
   if(downloads){try{await downloads.save({filename:name,data:new Blob([text],{type})});$('#bkMsg').textContent='Arquivo gerado: '+name;return}catch(e){}}
   try{await navigator.clipboard.writeText(text);$('#bkMsg').textContent='Download indisponível aqui: o conteúdo foi copiado para a área de transferência.'}catch(e){$('#bkMsg').textContent='Não foi possível gerar o arquivo.'}
 }
-$('#bExport').addEventListener('click',()=>saveFile('filamentos-backup-'+today()+'.json',JSON.stringify({v:2,fil:S.fil,imp:S.imp,ven:S.ven,cfg:S.cfg},null,1),'application/json'));
+$('#bExport').addEventListener('click',()=>saveFile('filamentos-backup-'+today()+'.json',JSON.stringify({v:3,...Object.fromEntries(KINDS.map(k=>[k,S[k]])),cfg:S.cfg},null,1),'application/json'));
 $('#bCsv').addEventListener('click',()=>{
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',n=v=>(Math.round((v||0)*100)/100).toString().replace('.',',');
   const rows=[['Data','Peça','Cliente','Canal','Qtd','Preço/peça','Receita','Taxa plataforma','Impostos','Frete','Custo das peças','Lucro','Pago']];
@@ -832,9 +1166,9 @@ $('#iImport').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const d=JSON.parse(await f.text());const A=k=>Array.isArray(d[k])?d[k].filter(o=>o&&o.id):[];
     $('#bkMsg').textContent='Importando…';
-    for(const k of['fil','imp','ven'])for(const o of A(k))await store.put(k,o);
+    for(const k of KINDS)for(const o of A(k))await store.put(k,o);
     if(d.cfg)await store.cfg({...DEF,...d.cfg});
-    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('imp').length} impressões e ${A('ven').length} vendas.`;
+    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('prt').length} impressoras, ${A('ace').length} acessórios, ${A('imp').length} peças e ${A('ven').length} vendas.`;
   }catch(err){$('#bkMsg').textContent='Arquivo inválido.'}
 });
 
@@ -843,10 +1177,10 @@ let tT=null;
 function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=!undo;u.onclick=async()=>{u.hidden=true;$('#toast').classList.remove('on');await undo()};$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),6000)}
 
 /* ---------- views ---------- */
-const VIEWS=['estoque','impressoes','pecas','vendas','custos'];
+const VIEWS=['estoque','impressoes','pecas','vendas','impressoras','custos'];
 function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
-addEventListener('hashchange',route);
-function renderAll(){renderKpis();renderSpools();renderImps();refreshItemOptions();renderPrice();renderGal();renderVen();renderVenCalc()}
+addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route()});
+function renderAll(){renderKpis();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc()}
 
 /* ---------- boot ---------- */
 store=local;
@@ -855,7 +1189,6 @@ route();fillCfg();resetImp();resetVen();renderAll();
   const cl=window.claude;
   const [db,smp,dl,as]=await Promise.all(['db','sample','downloads','assets'].map(n=>cl?.use?cl.use(n).catch(()=>null):Promise.resolve(null)));
   sample=smp;downloads=dl;assets=as;
-  if(!sample)$('#msgTela').textContent='A leitura automática de foto não está disponível aqui.';
   if(!assets)$('#msgProd').textContent='Fotos só são guardadas com o app aberto no Claude.';
   if(db){store=dbStore(db);setMode('Carregando seus dados…');store.listen()}
   else{lsLoad();fillCfg();renderAll();setMode('Modo local: os dados ficam só neste navegador. Faça backups.')}

@@ -6,11 +6,13 @@ App em um único arquivo HTML para quem trabalha com impressão 3D: controla o e
 
 ## Funcionalidades
 
-- **Estoque**: rolos com código de 4 dígitos, cor (paleta ou seletor), material, peso, preço, marca, fornecedor, data de chegada e dados técnicos (vazão volumétrica, razão de fluxo, temperaturas, pressure advance…). Alerta de reposição por material.
-- **Impressões**: tempo, gramas por rolo (multicor), preparo e extras. Cada impressão desconta o filamento do rolo. A foto da tela do fatiador preenche tempo e gramas automaticamente.
-- **Peças**: galeria com foto da peça, foto da tela, custos detalhados, lucro previsto e peças disponíveis.
+- **Estoque**: rolos com código de 4 dígitos, cor (paleta ou seletor), material, peso, preço, marca, fornecedor, data de chegada e dados técnicos (vazão volumétrica, razão de fluxo, temperaturas, pressure advance…). Alerta de reposição por material. Acessórios (correntes, ímãs, argolas…) com custo unitário e estoque.
+- **Impressoras**: cadastro de cada máquina com consumo, preço, vida útil e manutenção. Mostra o custo por hora, as horas impressas e quanto da vida útil já foi usado.
+- **Impressões**: cada peça é dividida em partes, e cada parte tem sua impressora, seus rolos, seu tempo e o print da tela (que preenche tempo e gramas automaticamente). Acessórios por peça. Desconta filamento e acessórios do estoque.
+- **Placas compartilhadas**: uma impressão com peças diferentes na mesma placa. O filamento sai do estoque uma vez, e o custo é dividido entre as peças (por % ou em partes iguais).
+- **Peças**: galeria com foto da peça, prints das telas, custo por impressora, lucro previsto e peças disponíveis.
 - **Vendas**: preço, custo, canal, cliente, taxas, impostos, frete e pagamento. Relatórios por mês, cliente, canal e peça.
-- **Custos e margem**: energia, máquina, manutenção, mão de obra, falhas, embalagem, taxas, impostos, margem e outros custos (por hora, por peça ou por mês). Backup em JSON e exportação das vendas em CSV.
+- **Custos e margem**: energia, mão de obra, falhas, embalagem, taxas, impostos, margem e outros custos (por hora, por peça ou por mês). Backup em JSON e exportação das vendas em CSV.
 
 ## Como funciona
 
