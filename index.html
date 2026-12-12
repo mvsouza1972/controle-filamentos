@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Controle de filamentos</title>
-<meta name="claude:search" content="App para controlar o estoque de filamento e acessórios de impressão 3D, cadastrar impressoras, registrar peças multipartes feitas em várias impressoras, precificar e controlar vendas. Cada parte da peça tem sua impressora, rolos, tempo e foto da tela do fatiador; a peça soma tudo com acessórios como correntes e ímãs e calcula custo, preço e lucro. Parece um inventário com carretéis coloridos, uma galeria de peças e um caixa de vendas.">
+<meta name="claude:search" content="App para controlar o estoque de filamento e acessórios de impressão 3D, cadastrar impressoras, registrar peças multipartes feitas em várias impressoras, precificar e controlar vendas. Cada parte da peça tem sua impressora, rolos, tempo e foto da tela do fatiador; a peça soma tudo com acessórios como correntes e ímãs e calcula custo, preço e lucro. Gera orçamento em imagem ou PDF para o cliente, monta a lista de compras do que está acabando e lê tempo e gramas do arquivo 3MF fatiado. Parece um inventário com carretéis coloridos, uma galeria de peças e um caixa de vendas.">
 <!--
 DATA MODEL (db, root collections, owner only). Amounts in BRL, weights in grams, dates "YYYY-MM-DD", ids are free strings.
 fil/<id>  rolo: {code:"0001" (4 digits, unique), cor, hex:"#rrggbb", mat, peso, usado (g used before registering), preco, marca, forn, data,
@@ -24,7 +24,8 @@ pla/<id>  placa compartilhada (one print run holding several different pieces): 
            explicit fr values leave, equally.
 ven/<id>  venda: {data, impId (imp id or ""), prod (name), qtd, unit (price per piece), custoUnit (cost per piece),
            tax (% platform), impo (% tax), frete (R$ seller-paid), canal, cli, pago:true|false, obs, criado}
-cfg/main  {kwh, mao, prep, fal, emb, tax, impo, marg, minMat, w, imp, vida, man (default printer), outros:[{n, v, t:"hora"|"peca"|"mes"}]}
+cfg/main  {kwh, mao, prep, fal, emb, tax, impo, marg, minMat, w, imp, vida, man (default printer), outros:[{n, v, t:"hora"|"peca"|"mes"}],
+           orcEmp, orcCont, orcPrazo, orcVal (quote defaults: business name, contact, delivery time, validity; all optional text)}
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
@@ -134,7 +135,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .cb{padding:12px 14px;display:grid;gap:4px}
 .cb .row{justify-content:space-between}
 /* printers */
-.prts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.prts{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.prt.sel{border-color:var(--acc);outline:2px solid var(--acc)}
 .prt{border:1.5px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:10px;text-align:left;font:inherit;color:inherit;background:var(--bg);cursor:pointer}
 .prt:hover{border-color:var(--ink)}
 .prt svg{width:100%;max-width:150px;height:auto}
@@ -157,6 +159,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .err{color:var(--bad);font-size:14px}
 .tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft)}
 .tag.p{background:var(--acc);color:var(--accInk)}
+.shopi{display:flex;align-items:center;gap:10px;font-weight:400;font-size:15px;padding:8px 0;border-bottom:1px solid var(--line);grid-template-columns:none}
+.shopi .pr{text-align:right;font-size:14px}
+.mf3 select{margin-top:4px}
+.prt,.spool,.ace,.card{justify-content:stretch;align-content:start}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
 </style>
@@ -186,7 +192,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="tools">
     <label>Buscar<input id="q" type="search" placeholder="Código, cor, marca, material…"></label>
     <label style="flex:0 1 180px">Mostrar<select id="fShow"><option value="all">Todos os rolos</option><option value="ok">Com filamento</option><option value="low">Acabando (≤15%)</option><option value="end">Vazios</option></select></label>
-    <button class="pri" id="bNewFil">Cadastrar rolo</button>
+    <button type="button" id="bShop">Lista de compras</button><button class="pri" id="bNewFil">Cadastrar rolo</button>
   </div>
   <div class="spools" id="spools"></div>
   <div style="margin-top:48px">
@@ -217,7 +223,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
         </div>
       </fieldset>
       <fieldset><legend>Partes impressas</legend>
-        <p class="note" style="margin-top:0">Uma parte para cada impressão: escolha a impressora, os rolos e os gramas, ou envie o print da tela daquela parte.</p>
+        <p class="note" style="margin-top:0">Uma parte para cada impressão: escolha a impressora, os rolos e os gramas, ou envie o print da tela ou o arquivo 3MF fatiado daquela parte.</p>
         <div id="parts"></div>
         <button type="button" id="bAddPart" style="margin-top:12px">Adicionar parte</button>
       </fieldset>
@@ -241,6 +247,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div id="byPrt" style="margin-top:12px"></div>
       <div class="brk" id="brk" style="margin-top:12px"></div>
       <div class="price" id="priceBox"></div>
+      <button type="button" id="bOrcForm" style="margin-top:14px;width:100%">Fazer orçamento para o cliente</button>
     </aside>
   </div>
   <div style="margin-top:48px">
@@ -319,9 +326,34 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 
 <!-- IMPRESSORAS -->
 <section class="band" id="v-impressoras" hidden><div class="wrap">
-  <div class="row" style="margin-bottom:8px"><h2>Impressoras</h2><span class="sp"></span><button class="pri" id="bNewPrt">Cadastrar impressora</button></div>
-  <p class="note" style="margin-top:0">Cada impressora tem seu consumo, valor e manutenção. O custo de cada parte usa a impressora que a fez.</p>
-  <div class="prts" id="prts"></div>
+  <div class="split">
+    <form id="fPrt" autocomplete="off">
+    <div class="row"><h2 id="prtTitle">Cadastrar impressora</h2><span class="sp"></span><button type="button" class="ghost" id="bPrtReset">Limpar</button></div>
+    <p class="note">Cada impressora tem seu consumo, valor e manutenção. O custo de cada parte usa a impressora que a fez.</p>
+    <fieldset><legend>Identificação</legend><div class="g2">
+      <label>Apelido<input id="pNome" required placeholder="Ex.: A1 mini 1"></label>
+      <label>Modelo<input id="pModelo" placeholder="Bambu Lab A1 mini"></label>
+      <label>Tipo<select id="pTipo"><option value="mono">Uma cor</option><option value="multi">Multicolor (AMS/MMU)</option></select></label>
+      <label>Data de compra<input id="pData" type="date"></label>
+      <div class="chk"><input type="checkbox" id="pAtiva" checked><label for="pAtiva" style="display:inline">Em uso</label></div>
+    </div></fieldset>
+    <fieldset><legend>Custos da máquina</legend><div class="g2">
+      <label>Consumo médio (W)<input id="pW" type="number" min="0" step="1" required></label>
+      <label>Preço pago R$<input id="pPreco" type="number" min="0" step="0.01" required></label>
+      <label>Vida útil (horas)<input id="pVida" type="number" min="1" step="1" required></label>
+      <label>Manutenção R$/hora<input id="pMan" type="number" min="0" step="0.01" title="Bicos, correias, placas, graxa…"></label>
+      <label>Horas já impressas antes de cadastrar<input id="pHIni" type="number" min="0" step="1" value="0"></label>
+    </div>
+    <p class="note" id="prtRate"></p>
+    <label style="margin-top:12px">Observações<textarea id="pObs"></textarea></label></fieldset>
+    <p class="err" id="prtErr"></p>
+    <div class="row"><button class="pri" type="submit" id="bSavePrt">Salvar impressora</button><span class="sp"></span><button type="button" class="dan" id="bDelPrt" hidden>Excluir</button></div>
+  </form>
+    <div>
+      <div class="row" style="margin-bottom:12px"><h2>Minhas impressoras</h2><span class="sp"></span><button type="button" id="bNewPrt">Nova impressora</button></div>
+      <div class="prts" id="prts"></div>
+    </div>
+  </div>
 </div></section>
 
 <!-- CUSTOS -->
@@ -424,31 +456,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   </form>
 </div>
 
-<!-- PRINTER DIALOG -->
-<div class="ov" id="ovPrt" role="dialog" aria-modal="true" aria-labelledby="prtTitle">
-  <form class="dlg" id="fPrt" autocomplete="off">
-    <div class="row"><h2 id="prtTitle">Cadastrar impressora</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
-    <fieldset><legend>Identificação</legend><div class="g3">
-      <label>Apelido<input id="pNome" required placeholder="Ex.: A1 mini 1"></label>
-      <label>Modelo<input id="pModelo" placeholder="Bambu Lab A1 mini"></label>
-      <label>Tipo<select id="pTipo"><option value="mono">Uma cor</option><option value="multi">Multicolor (AMS/MMU)</option></select></label>
-      <label>Data de compra<input id="pData" type="date"></label>
-      <div class="chk"><input type="checkbox" id="pAtiva" checked><label for="pAtiva" style="display:inline">Em uso</label></div>
-    </div></fieldset>
-    <fieldset><legend>Custos da máquina</legend><div class="g3">
-      <label>Consumo médio (W)<input id="pW" type="number" min="0" step="1" required></label>
-      <label>Preço pago R$<input id="pPreco" type="number" min="0" step="0.01" required></label>
-      <label>Vida útil (horas)<input id="pVida" type="number" min="1" step="1" required></label>
-      <label>Manutenção R$/hora<input id="pMan" type="number" min="0" step="0.01" title="Bicos, correias, placas, graxa…"></label>
-      <label>Horas já impressas antes de cadastrar<input id="pHIni" type="number" min="0" step="1" value="0"></label>
-    </div>
-    <p class="note" id="prtRate"></p>
-    <label style="margin-top:12px">Observações<textarea id="pObs"></textarea></label></fieldset>
-    <p class="err" id="prtErr"></p>
-    <div class="row"><button class="pri" type="submit">Salvar impressora</button><button type="button" class="ghost" data-close>Cancelar</button><span class="sp"></span><button type="button" class="dan" id="bDelPrt" hidden>Excluir</button></div>
-  </form>
-</div>
-
 <!-- ACCESSORY DIALOG -->
 <div class="ov" id="ovAce" role="dialog" aria-modal="true" aria-labelledby="aceTitle">
   <form class="dlg" id="fAce" autocomplete="off" style="max-width:620px">
@@ -485,7 +492,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <fieldset><legend>Filamento da placa inteira</legend>
       <div class="items" id="plaItems"></div>
       <div class="row" style="margin-top:8px"><button type="button" class="sm" id="bPlaRolo">Outro rolo</button></div>
-      <div class="ph" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px"><img id="lPv" alt="Print da tela da placa" style="height:64px;border-radius:6px" hidden><label class="btn sm">Ler print da tela<input type="file" id="lTela" accept="image/*" hidden></label><span class="note" id="lMsg">Preenche tempo e gramas da placa.</span></div>
+      <div class="ph" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px"><img id="lPv" alt="Print da tela da placa" style="height:64px;border-radius:6px" hidden><label class="btn sm">Ler print da tela<input type="file" id="lTela" accept="image/*" hidden></label><label class="btn sm">Ler arquivo 3MF<input type="file" id="l3mf" hidden></label><span class="note" id="lMsg">Preenche tempo e gramas da placa.</span></div>
+      <div id="lMf" class="mf3"></div>
       <label style="margin-top:12px">Observações<textarea id="lObs"></textarea></label>
     </fieldset>
     <div id="plaLinks" style="margin-top:12px"></div>
@@ -499,6 +507,52 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="dlg">
     <div class="row"><h2 id="pcTitle"></h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
     <div id="pcBody"></div>
+  </div>
+</div>
+
+<!-- SHOPPING LIST DIALOG -->
+<div class="ov" id="ovShop" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+  <div class="dlg">
+    <div class="row"><h2 id="shopTitle">Lista de compras</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <p class="note">Rolos com 15% ou menos (sem outro igual cheio no estoque), materiais abaixo do aviso da aba Custos e acessórios no fim, por fornecedor, com o último preço pago. Desmarque o que não quer comprar.</p>
+    <div class="chk"><input type="checkbox" id="sEnd"><label for="sEnd" style="display:inline">Incluir rolos vazios</label></div>
+    <div id="shopList"></div>
+    <p style="font-weight:700;margin:14px 0 0" id="shopTot"></p>
+    <div class="row" style="margin-top:14px"><button type="button" class="pri" id="bShopCopy">Copiar lista</button><button type="button" id="bShopCsv">Baixar planilha (.csv)</button></div>
+    <p class="note" id="shopMsg" aria-live="polite"></p>
+    <textarea id="shopTxt" readonly rows="8" hidden aria-label="Lista para copiar"></textarea>
+  </div>
+</div>
+
+<!-- QUOTE DIALOG -->
+<div class="ov" id="ovOrc" role="dialog" aria-modal="true" aria-labelledby="orcTitle">
+  <div class="dlg" style="max-width:1080px">
+    <div class="row"><h2 id="orcTitle">Orçamento para o cliente</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <div class="split" style="margin-top:8px">
+      <form id="fOrc" autocomplete="off">
+        <div class="g2">
+          <label class="full">Peça<input id="oNome"></label>
+          <label>Cliente<input id="oCli" list="clis"></label>
+          <label>Quantidade<input id="oQtd" type="number" min="1" step="1"></label>
+          <label>Preço por peça R$<input id="oUnit" type="number" min="0" step="0.01"></label>
+          <label>Frete ou entrega R$<input id="oFrete" type="number" min="0" step="0.01" value="0"></label>
+          <label>Prazo de entrega<input id="oPrazo" placeholder="Ex.: 5 dias úteis"></label>
+          <label>Orçamento válido por<input id="oVal" placeholder="Ex.: 7 dias"></label>
+          <label class="full">Detalhes para o cliente<textarea id="oObs" placeholder="Cores, tamanho, personalização, forma de pagamento…"></textarea></label>
+        </div>
+        <fieldset><legend>Seu negócio</legend><div class="g2">
+          <label>Nome que aparece<input id="oEmp" placeholder="Seu nome ou marca"></label>
+          <label>Contato<input id="oCont" placeholder="WhatsApp, Instagram…"></label>
+        </div><p class="note" style="margin:6px 0 0">Nome, contato, prazo e validade ficam guardados para os próximos orçamentos.</p></fieldset>
+        <div class="prodph"><label class="btn sm" for="oFoto">Trocar foto</label><input type="file" id="oFoto" accept="image/*" hidden><span class="note" id="oFotoMsg"></span></div>
+      </form>
+      <div>
+        <img id="oPv" alt="Prévia do orçamento" style="width:100%;border:1.5px solid var(--line);border-radius:10px;background:#fff">
+        <div class="row" style="margin-top:12px"><button type="button" class="pri" id="bOrcImg">Baixar imagem</button><button type="button" id="bOrcPdf">Baixar PDF</button><button type="button" id="bOrcTxt">Copiar texto</button></div>
+        <p class="note" id="oMsg" aria-live="polite">A imagem vai no WhatsApp como foto, e o texto pode ir junto na mensagem.</p>
+        <textarea id="oTxt" readonly rows="8" hidden aria-label="Texto do orçamento para copiar"></textarea>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -734,20 +788,21 @@ function prtSvg(multi){
   return `<svg viewBox="0 0 150 110" aria-hidden="true"><rect x="18" y="8" width="114" height="94" rx="10" fill="var(--soft)" stroke="var(--ink)" stroke-width="3"/><rect x="30" y="20" width="90" height="62" rx="4" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/><rect x="34" y="70" width="82" height="6" rx="2" fill="var(--ink)"/><rect x="62" y="30" width="26" height="14" rx="3" fill="var(--ink)"/><path d="M75 44 l-4 8 h8z" fill="var(--acc)"/><rect x="58" y="60" width="34" height="10" rx="2" fill="var(--acc)"/>${multi?['#d71920','#0057b8','#ffd100','#00a650'].map((c,i)=>`<circle cx="${45+i*20}" cy="96" r="5" fill="${c}"/>`).join(''):'<circle cx="75" cy="96" r="5" fill="var(--ink)"/>'}</svg>`;
 }
 function renderPrts(){
-  if(!S.prt.length){$('#prts').innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma impressora cadastrada</h3><p>Cadastre cada impressora com consumo, preço, vida útil e manutenção. Enquanto isso, as peças usam a impressora padrão da aba Custos.</p><button class="pri" type="button" data-newprt>Cadastrar impressora</button></div>`;return}
+  if(!S.prt.length){$('#prts').innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma impressora cadastrada</h3><p>Preencha o formulário ao lado para cada impressora. Enquanto isso, as peças usam a impressora padrão da aba Custos.</p></div>`;return}
   $('#prts').innerHTML=[...S.prt].sort((a,b)=>(b.ativa!==false)-(a.ativa!==false)||String(a.nome).localeCompare(String(b.nome))).map(r=>{
     const s=prtSpec(r.id),u=prtHours(r.id),tot=u.h+num(r.hIni),life=num(r.vida)?Math.min(1,tot/num(r.vida)):0;
-    return `<button type="button" class="prt${r.ativa===false?' off':''}" data-prt="${esc(r.id)}"><div class="row">${prtSvg(r.tipo==='multi')}<div><h3>${esc(r.nome)}</h3><div class="meta">${esc(r.modelo||'')}${r.ativa===false?' · fora de uso':''}</div></div></div>
+    return `<button type="button" class="prt${r.ativa===false?' off':''}${editPrt?.id===r.id?' sel':''}" data-prt="${esc(r.id)}"><div class="row">${prtSvg(r.tipo==='multi')}<div><h3>${esc(r.nome)}</h3><div class="meta">${esc(r.modelo||'')}${r.ativa===false?' · fora de uso':''}</div></div></div>
     <div class="stats"><span><b>${brl(rateOf(s))}</b>custo por hora</span><span><b>${hrs(u.h)}</b>${u.n} partes impressas</span><span><b>${esc(num(r.w))} W</b>consumo</span><span><b>${pct(life*100)}</b>da vida útil</span></div>
     <div class="bar${life>.85?' low':''}"><i style="width:${(life*100).toFixed(1)}%"></i></div></button>`}).join('');
 }
 let editPrt=null;
 const PF={nome:'pNome',modelo:'pModelo',tipo:'pTipo',data:'pData',w:'pW',preco:'pPreco',vida:'pVida',man:'pMan',hIni:'pHIni',obs:'pObs'};
-function openPrt(id){
+function openPrt(id,focus=true){
   editPrt=id?prtById(id):null;const r=editPrt||{tipo:'mono',w:150,vida:5000,man:0.3,hIni:0,ativa:true};
   for(const[k,el]of Object.entries(PF))$('#'+el).value=r[k]??'';$('#pAtiva').checked=r.ativa!==false;
-  $('#prtTitle').textContent=editPrt?r.nome:'Cadastrar impressora';$('#bDelPrt').hidden=!editPrt;$('#prtErr').textContent='';prtRateMsg();
-  $('#ovPrt').classList.add('on');$('#pNome').focus();
+  $('#prtTitle').textContent=editPrt?'Editar '+r.nome:'Cadastrar impressora';$('#bSavePrt').textContent=editPrt?'Salvar alterações':'Salvar impressora';
+  $('#bDelPrt').hidden=!editPrt;$('#bDelPrt').dataset.sure='';$('#bDelPrt').textContent='Excluir';$('#prtErr').textContent='';prtRateMsg();renderPrts();
+  if(focus){$('#fPrt').scrollIntoView({behavior:'smooth',block:'start'});$('#pNome').focus({preventScroll:true})}
 }
 function prtRateMsg(){const s={w:num($('#pW').value),preco:num($('#pPreco').value),vida:num($('#pVida').value),man:num($('#pMan').value)};$('#prtRate').textContent=`Custo por hora de impressão: ${brl(rateOf(s))} (máquina ${brl((s.vida?s.preco/s.vida:0)+s.man)} + energia ${brl(s.w/1000*num(S.cfg.kwh))}).`}
 $('#fPrt').addEventListener('input',prtRateMsg);
@@ -755,16 +810,17 @@ $('#fPrt').addEventListener('submit',async e=>{
   e.preventDefault();const o={...(editPrt||{}),id:editPrt?.id||uid(),criado:editPrt?.criado||Date.now()};
   for(const[k,el]of Object.entries(PF))o[k]=$('#'+el).value.trim();for(const k of['w','preco','vida','man','hIni'])o[k]=num(o[k]);o.ativa=$('#pAtiva').checked;
   if(!o.nome)return $('#prtErr').textContent='Dê um apelido à impressora.';
-  try{await store.put('prt',o);$('#ovPrt').classList.remove('on');toast(o.nome+' salva')}catch(err){$('#prtErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+  try{await store.put('prt',o);openPrt(null,false);toast(o.nome+' salva')}catch(err){$('#prtErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
 });
 $('#bDelPrt').addEventListener('click',async()=>{
   const r=editPrt,b=$('#bDelPrt');if(!r)return;const n=prtHours(r.id).n;
   if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=`Confirmar: usada em ${n} partes (passam para a padrão)`;return}
   b.dataset.sure='';b.textContent='Excluir';
-  await store.del('prt',r.id);$('#ovPrt').classList.remove('on');toast(r.nome+' excluída',()=>store.put('prt',r));
+  await store.del('prt',r.id);openPrt(null,false);toast(r.nome+' excluída',()=>store.put('prt',r));
 });
 $('#bNewPrt').addEventListener('click',()=>openPrt());
-$('#prts').addEventListener('click',e=>{const b=e.target.closest('[data-prt]');if(b)openPrt(b.dataset.prt);if(e.target.closest('[data-newprt]'))openPrt()});
+$('#bPrtReset').addEventListener('click',()=>openPrt(null,false));
+$('#prts').addEventListener('click',e=>{const b=e.target.closest('[data-prt]');if(b)openPrt(b.dataset.prt)});
 
 /* ---------- photos ---------- */
 const OCR=`Você recebe a foto ou captura de tela de um fatiador de impressão 3D (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura etc.) ou da tela de uma impressora 3D, mostrando o resumo de uma impressão.
@@ -807,7 +863,8 @@ function addPart(pt){
   <div class="g3"><label class="full" style="grid-column:auto/span 1">Impressora<select class="pPrt">${prtOptions(isPla?lastPrt:pt.prt)}</select></label><label>Horas<input class="pH" type="number" min="0" step="1" value="${isPla?0:Math.floor(num(pt.min)/60)}"></label><label>Minutos<input class="pM" type="number" min="0" max="59" step="1" value="${isPla?0:Math.round(num(pt.min)%60)}"></label></div>
   <div class="items pItems">${(!isPla&&pt.itens?.length?pt.itens:[{fid:'',g:''}]).map(i=>itemRow(i.fid,i.g||'')).join('')}</div>
   <div class="row"><button type="button" class="sm pAddRolo">Outro rolo nesta parte</button></div>
-  <div class="ph"><img class="pPv" alt="Print da tela desta parte" ${!isPla&&blob(pt.foto)?`src="${esc(blob(pt.foto))}"`:'hidden'}><label class="btn sm">Ler print da tela<input type="file" class="pTela" accept="image/*" hidden></label><span class="note pMsg">Preenche tempo e gramas desta parte.</span></div>
+  <div class="ph"><img class="pPv" alt="Print da tela desta parte" ${!isPla&&blob(pt.foto)?`src="${esc(blob(pt.foto))}"`:'hidden'}><label class="btn sm">Ler print da tela<input type="file" class="pTela" accept="image/*" hidden></label><label class="btn sm">Ler arquivo 3MF<input type="file" class="p3mf" hidden></label><span class="note pMsg">Preenche tempo e gramas desta parte.</span></div>
+  <div class="pMf mf3"></div>
   </div>
   <div class="pPlaB" ${isPla?'':'hidden'} style="display:grid;gap:10px">
   <div class="g2"><label>Placa<select class="pPla">${plaOptions(isPla?pt.pla:'')}</select></label><label>% da placa para esta peça<input class="pFr" type="number" min="0" max="100" step="0.1" value="${isPla?esc(pt.fr??''):''}" placeholder="Vazio = divide igual"></label></div>
@@ -1044,12 +1101,13 @@ function openPc(id){
     <p style="margin:0 0 8px">${soldOf(p.id)} de ${num(p.qtd)||1} vendidas · receita <b>${brl(rec)}</b> · lucro <b class="${luc>=0?'pos':'neg'}">${brl(luc)}</b></p>
     ${vs.map(v=>`<div class="meta">${fdate(v.data)} · ${esc(v.qtd)}× ${brl(num(v.unit))} · ${esc(v.cli||v.canal||'')}${v.pago===false?' · pendente':''}</div>`).join('')}
   </fieldset>`}
-  <div class="row" style="margin-top:18px">${p.sit!=='falha'&&availOf(p)?`<button class="pri" type="button" data-sell="${esc(p.id)}">Registrar venda</button>`:''}<button type="button" data-edit="${esc(p.id)}">Editar peça</button></div>`;
+  <div class="row" style="margin-top:18px">${p.sit!=='falha'&&availOf(p)?`<button class="pri" type="button" data-sell="${esc(p.id)}">Registrar venda</button>`:''}<button type="button" data-edit="${esc(p.id)}">Editar peça</button><button type="button" data-orc="${esc(p.id)}">Orçamento para o cliente</button></div>`;
   $('#ovPc').classList.add('on');
 }
 $('#pcBody').addEventListener('click',e=>{const s=e.target.closest('[data-sell]'),ed=e.target.closest('[data-edit]');
   if(s){$('#ovPc').classList.remove('on');location.hash='vendas';resetVen(null,s.dataset.sell)}
-  if(ed){$('#ovPc').classList.remove('on');editImpById(ed.dataset.edit)}});
+  if(ed){$('#ovPc').classList.remove('on');editImpById(ed.dataset.edit)}
+  const oc=e.target.closest('[data-orc]');if(oc){const p=impById(oc.dataset.orc);$('#ovPc').classList.remove('on');if(p)openOrc(p)}});
 
 /* ---------- vendas ---------- */
 let editVen=null;
@@ -1172,6 +1230,245 @@ $('#iImport').addEventListener('change',async e=>{
   }catch(err){$('#bkMsg').textContent='Arquivo inválido.'}
 });
 
+/* ---------- arquivo 3MF fatiado (Bambu Studio / OrcaSlicer) ---------- */
+async function openZip(file){
+  const rd=async(a,b)=>new DataView(await file.slice(a,b).arrayBuffer());
+  const u64=(v,o)=>v.getUint32(o,true)+v.getUint32(o+4,true)*4294967296;
+  const tail=Math.min(file.size,65557),end=await rd(file.size-tail,file.size);
+  let e=-1;for(let i=end.byteLength-22;i>=0;i--)if(end.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw new Error('zip');
+  let cnt=end.getUint16(e+10,true),cdSize=end.getUint32(e+12,true),cdOff=end.getUint32(e+16,true);
+  if((cdOff===0xffffffff||cnt===0xffff||cdSize===0xffffffff)&&e>=20&&end.getUint32(e-20,true)===0x07064b50){
+    const z=await rd(u64(end,e-12),u64(end,e-12)+56);if(z.getUint32(0,true)===0x06064b50){cnt=u64(z,32);cdSize=u64(z,40);cdOff=u64(z,48)}}
+  const cd=await rd(cdOff,cdOff+cdSize),td=new TextDecoder(),list=new Map();let p=0;
+  for(let k=0;k<cnt&&p+46<=cd.byteLength;k++){
+    if(cd.getUint32(p,true)!==0x02014b50)break;
+    const meth=cd.getUint16(p+10,true),nl=cd.getUint16(p+28,true),xl=cd.getUint16(p+30,true),cl=cd.getUint16(p+32,true);
+    let usz=cd.getUint32(p+24,true),csz=cd.getUint32(p+20,true),lho=cd.getUint32(p+42,true);
+    const name=td.decode(new Uint8Array(cd.buffer,cd.byteOffset+p+46,nl));
+    for(let x=p+46+nl;x+4<=p+46+nl+xl;){const id=cd.getUint16(x,true),sz=cd.getUint16(x+2,true);
+      if(id===1){let q=x+4;if(usz===0xffffffff){usz=u64(cd,q);q+=8}if(csz===0xffffffff){csz=u64(cd,q);q+=8}if(lho===0xffffffff)lho=u64(cd,q)}x+=4+sz}
+    list.set(name.replace(/\\/g,'/').replace(/^\//,'').toLowerCase(),{meth,csz,lho});
+    p+=46+nl+xl+cl;
+  }
+  return{list,async blob(n,type){const it=list.get(n);if(!it)return null;const lh=await rd(it.lho,it.lho+30),st=it.lho+30+lh.getUint16(26,true)+lh.getUint16(28,true),raw=file.slice(st,st+it.csz);
+    if(it.meth===0)return new Blob([raw],{type:type||''});if(it.meth!==8)throw new Error('metodo');
+    return new Blob([await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()],{type:type||''})}};
+}
+const xAttrs=s=>{const o={};for(const m of s.matchAll(/([\w:-]+)\s*=\s*"([^"]*)"/g))o[m[1]]=m[2].replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return o};
+const xMeta=b=>{const md={};for(const t of b.matchAll(/<metadata\b([^>]*)>/g)){const a=xAttrs(t[1]);if(a.key!=null)md[a.key]=a.value??''}return md};
+function parseSlice(xml,names){
+  const P=[];
+  for(const m of xml.matchAll(/<plate\b[^>]*>([\s\S]*?)<\/plate>/g)){
+    const b=m[1],md=xMeta(b);
+    const fil=[...b.matchAll(/<filament\b([^>]*)>/g)].map(t=>xAttrs(t[1])).map(a=>({tipo:a.type||'',hex:(a.color||'').slice(0,7),g:num(a.used_g)})).filter(f=>f.g>0);
+    const objs=[...new Set([...b.matchAll(/<object\b([^>]*)>/g)].map(t=>xAttrs(t[1])).filter(a=>a.skipped!=='true').map(a=>a.name).filter(Boolean))];
+    const idx=num(md.index)||P.length+1;
+    P.push({idx,min:num(md.prediction)/60,g:fil.reduce((s,f)=>s+f.g,0)||num(md.weight),fil,nome:names[idx]||objs.slice(0,2).join(' + ')+(objs.length>2?' + '+(objs.length-2):'')});
+  }
+  return P.filter(p=>p.min>0||p.g>0);
+}
+const MF_NOSLICE='Este 3MF não está fatiado, então não tem tempo nem gramas. Fatie no Bambu Studio ou OrcaSlicer e envie o arquivo fatiado da placa (termina em .gcode.3mf), ou preencha manualmente.';
+async function read3mf(file){
+  let z;try{z=await openZip(file)}catch(e){return{err:'Não consegui abrir esse arquivo. Envie um arquivo .3mf do fatiador.'}}
+  const base=String(file.name||'').replace(/(\.gcode)?\.3mf$/i,'').slice(0,60);
+  const si='metadata/slice_info.config';
+  if(!z.list.has(si))return{err:z.list.has('3d/3dmodel.model')||z.list.has('[content_types].xml')?MF_NOSLICE:'Esse arquivo não parece ser um 3MF.'};
+  try{
+    const names={};
+    if(z.list.has('metadata/model_settings.config'))for(const m of(await(await z.blob('metadata/model_settings.config')).text()).matchAll(/<plate\b[^>]*>([\s\S]*?)<\/plate>/g)){const md=xMeta(m[1]);if(md.plater_name&&md.plater_id)names[num(md.plater_id)]=md.plater_name}
+    const plates=parseSlice(await(await z.blob(si)).text(),names);
+    if(!plates.length)return{err:MF_NOSLICE};
+    for(const p of plates)p.thumb=async()=>{try{return await z.blob(`metadata/plate_${p.idx}.png`,'image/png')}catch(e){return null}};
+    return{plates,base};
+  }catch(e){return{err:'Não consegui ler os dados do fatiador nesse 3MF. Preencha manualmente.'}}
+}
+const rgbOf=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function matchFil(f,skip,used){
+  if(!hexOk(f.hex))return '';const a=rgbOf(f.hex),t=(f.tipo||'').toUpperCase();let best='',bs=1e9;
+  for(const r of S.fil){const rest=restOf(r,skip);if(rest<=0||!hexOk(r.hex))continue;const b=rgbOf(r.hex),m=(r.mat||'').toUpperCase();
+    let d=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);if(t&&m&&!(m.includes(t)||t.includes(m)))d+=90;if(used.has(r.id))d+=40;if(rest<f.g)d+=25;
+    if(d<bs){bs=d;best=r.id}}
+  return bs<80?best:'';
+}
+function mfRows(pl,skip){const used=new Set();return pl.fil.length?pl.fil.map(f=>{const fid=matchFil(f,skip,used);if(fid)used.add(fid);return{fid,g:Math.round(f.g*10)/10,hex:f.hex}}):[{fid:'',g:Math.round(pl.g*10)/10}]}
+function mfMsg(pl,rows,extra){
+  return `Lido do 3MF: ${hm(pl.min)} · ${gr(pl.g)}`+(rows.length?' · '+rows.map(r=>{const f=filById(r.fid);return `<span style="white-space:nowrap">${hexOk(r.hex)?`<span class="dot" style="background:${r.hex}"></span>`:''}${esc(r.g.toLocaleString('pt-BR'))} g ${f?'→ rolo '+esc(f.code):'(escolha o rolo)'}</span>`}).join(' '):'')+`. ${extra||'Confira os rolos.'}`;
+}
+function mfSelect(plates,cls,all){return plates.length>1?`<label style="margin-top:8px">Este arquivo tem ${plates.length} placas<select class="${cls}">${plates.map((p,i)=>`<option value="${i}">Placa ${esc(p.idx)}${p.nome?' · '+esc(p.nome):''} · ${hm(p.min)} · ${gr(p.g)}</option>`).join('')}${all?'<option value="all">Uma parte para cada placa</option>':''}</select></label>`:''}
+async function mfThumb(pl,cur,set,img){if(cur)return;const b=await pl.thumb();if(!b||!b.size)return;img.src=URL.createObjectURL(b);img.hidden=false;const id=await upload(b);if(id)set(id)}
+function mfFillPart(part,pl,base){
+  const t=Math.round(pl.min);part.querySelector('.pH').value=Math.floor(t/60);part.querySelector('.pM').value=t%60;
+  const nm=part.querySelector('.pNome');if(!nm.value.trim())nm.value=(pl.nome||base||'').slice(0,60);
+  const rows=mfRows(pl,editImp?.id);part.querySelector('.pItems').innerHTML=rows.map(r=>itemRow(r.fid,r.g)).join('');
+  mfThumb(pl,part.dataset.foto,id=>part.dataset.foto=id,part.querySelector('.pPv'));
+  return rows;
+}
+$('#parts').addEventListener('change',async e=>{
+  const inp=e.target.closest('.p3mf');if(inp){
+    const file=inp.files[0];inp.value='';if(!file)return;
+    const part=inp.closest('.part'),msg=part.querySelector('.pMsg'),box=part.querySelector('.pMf');box.innerHTML='';msg.textContent='Lendo o arquivo 3MF…';
+    const r=await read3mf(file);if(r.err){msg.textContent=r.err;return}
+    part._mf=r;const rows=mfFillPart(part,r.plates[0],r.base);
+    msg.innerHTML=mfMsg(r.plates[0],rows,r.plates.length>1?'Mostrando a placa '+esc(r.plates[0].idx)+'. Escolha outra abaixo.':'');
+    box.innerHTML=mfSelect(r.plates,'pMfSel',true);renderPrice();return;
+  }
+  const sel=e.target.closest('.pMfSel');if(!sel)return;
+  const part=sel.closest('.part'),r=part._mf,msg=part.querySelector('.pMsg');if(!r)return;
+  if(sel.value==='all'){
+    const prt=part.querySelector('.pPrt').value;mfFillPart(part,r.plates[0],r.base);
+    for(const pl of r.plates.slice(1))addPart({nome:pl.nome||'Placa '+pl.idx,prt,min:Math.round(pl.min),itens:mfRows(pl,editImp?.id),foto:''});
+    renumber();part.querySelector('.pMf').innerHTML='';
+    msg.textContent=`Criei uma parte para cada uma das ${r.plates.length} placas do arquivo. Confira os rolos de cada parte.`;
+  }else{const pl=r.plates[+sel.value],rows=mfFillPart(part,pl,r.base);msg.innerHTML=mfMsg(pl,rows)}
+  renderPrice();
+});
+let plaMf=null;
+function mfFillPla(pl,base){
+  const t=Math.round(pl.min);$('#lH').value=Math.floor(t/60);$('#lM').value=t%60;
+  if(!$('#lNome').value.trim())$('#lNome').value=(pl.nome||base||'').slice(0,60);
+  const rows=mfRows(pl,null);$('#plaItems').innerHTML=rows.map(r=>itemRow(r.fid,r.g)).join('');
+  mfThumb(pl,plaFoto,id=>plaFoto=id,$('#lPv'));$('#lMsg').innerHTML=mfMsg(pl,rows);
+}
+$('#l3mf').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;$('#lMf').innerHTML='';$('#lMsg').textContent='Lendo o arquivo 3MF…';
+  const r=await read3mf(file);if(r.err){$('#lMsg').textContent=r.err;return}
+  plaMf=r;mfFillPla(r.plates[0],r.base);$('#lMf').innerHTML=mfSelect(r.plates,'lMfSel',false);
+});
+$('#lMf').addEventListener('change',e=>{if(e.target.classList.contains('lMfSel')&&plaMf)mfFillPla(plaMf.plates[+e.target.value],plaMf.base)});
+$('#ovPla').addEventListener('closed',()=>{plaMf=null;$('#lMf').innerHTML=''});
+
+/* ---------- arquivos: baixar e copiar ---------- */
+async function offerFile(name,data,el){
+  if(!downloads){el.textContent='Baixar arquivos só funciona com o app aberto no Claude. Use o botão de copiar.';return}
+  try{await downloads.save({filename:name,data});el.textContent='Arquivo pronto: '+name}catch(e){el.textContent='O arquivo não foi baixado. Tente de novo.'}
+}
+async function copyText(t,el,box){
+  try{await navigator.clipboard.writeText(t);el.textContent='Copiado. É só colar no WhatsApp.';box.hidden=true}
+  catch(e){box.value=t;box.hidden=false;box.focus();box.select();el.textContent='Não consegui copiar sozinho. O texto está selecionado abaixo para você copiar.'}
+}
+
+/* ---------- lista de compras ---------- */
+const prodKey=x=>[x.mat,x.cor,x.marca].map(v=>String(v||'').trim().toLowerCase()).join('|');
+const latest=L=>[...L].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0))[0];
+function shopItems(withEnd){
+  const I=[],min=num(S.cfg.minMat),grp={};
+  for(const f of S.fil)(grp[prodKey(f)]=grp[prodKey(f)]||[]).push(f);
+  for(const L of Object.values(grp)){
+    const st=L.map(f=>{const r=restOf(f),fr=num(f.peso)?r/num(f.peso):0;return{f,r,low:r>0&&fr<=.15,end:r<=0,ok:r>0&&fr>.15}});
+    if(st.some(s=>s.ok))continue;
+    const need=st.filter(s=>s.low||(withEnd&&s.end));if(!need.length)continue;
+    const lb=latest(L),f=need[0].f,end=need.every(s=>s.end);
+    I.push({key:'f:'+prodKey(f),forn:(lb.forn||'').trim(),hex:hexOk(f.hex)?f.hex:'',nome:[f.mat||'Filamento',f.cor].join(' ')+(f.marca?' · '+f.marca:''),
+      why:end?'Vazio':'Acabando',det:(need.length>1?'rolos ':'rolo ')+need.map(s=>s.f.code+(s.end?' vazio':' com '+gr(s.r))).join(', ')+' · rolo de '+kg(num(lb.peso)),
+      preco:num(lb.preco),ptxt:'último '+brl(num(lb.preco))+(lb.data?' em '+fdate(lb.data):''),data:lb.data||'',conta:true});
+  }
+  if(min){const M={},R={};for(const f of S.fil){const m=(f.mat||'Sem material').trim();M[m]=(M[m]||0)+restOf(f);(R[m]=R[m]||[]).push(f)}
+    for(const m of Object.keys(M))if(M[m]<min){const lb=latest(R[m]);
+      I.push({key:'m:'+m.toLowerCase(),forn:(lb.forn||'').trim(),hex:'',nome:m+' (qualquer cor)',why:'Material abaixo do mínimo',det:kg(M[m])+' no estoque, aviso abaixo de '+kg(min),
+        preco:num(lb.preco),ptxt:'último rolo '+brl(num(lb.preco))+(lb.data?' em '+fdate(lb.data):''),data:lb.data||''})}}
+  for(const a of S.ace){const l=aceLeft(a),fr=num(a.qtd)?Math.max(0,l)/num(a.qtd):0;if(fr>.15)continue;
+    I.push({key:'a:'+a.id,forn:(a.forn||'').trim(),hex:'',nome:a.nome,why:'Acessório acabando',det:Math.max(0,l)+' de '+num(a.qtd)+' un restantes'+(a.cat?' · '+a.cat:''),
+      preco:aceUnit(a),ptxt:brl(aceUnit(a))+'/un',data:a.data||''})}
+  return I;
+}
+function shopGroups(I){const G={};for(const it of I)(G[it.forn||'']=G[it.forn||'']||[]).push(it);return Object.keys(G).sort((a,b)=>!a-!b||a.localeCompare(b,'pt-BR')).map(k=>[k||'Sem fornecedor',G[k]])}
+const shopOff=new Set();
+function renderShopBtn(){const n=shopItems(false).length;$('#bShop').textContent=n?`Lista de compras (${n})`:'Lista de compras'}
+function shopSel(){return shopItems($('#sEnd').checked).filter(it=>!shopOff.has(it.key))}
+function renderShop(){
+  const I=shopItems($('#sEnd').checked);
+  if(!I.length){$('#shopList').innerHTML=`<div class="empty">Nada acabando agora. Rolos com 15% ou menos, materiais abaixo de ${esc(kg(num(S.cfg.minMat)))} e acessórios no fim aparecem aqui.</div>`;$('#shopTot').textContent='';return}
+  $('#shopList').innerHTML=shopGroups(I).map(([g,L])=>`<fieldset><legend>${esc(g)}</legend>${L.map(it=>`<label class="shopi"><input type="checkbox" data-k="${esc(it.key)}"${shopOff.has(it.key)?'':' checked'}><span class="dot" style="background:${it.hex||'var(--soft)'}"></span><span><b>${esc(it.nome)}</b> <span class="tag${it.why==='Vazio'||it.why==='Acabando'?'':' p'}">${esc(it.why)}</span><br><span class="meta">${esc(it.det)}</span></span><span class="sp"></span><b class="pr">${esc(it.ptxt)}</b></label>`).join('')}</fieldset>`).join('');
+  const sel=shopSel(),t=sel.filter(it=>it.conta).reduce((s,it)=>s+it.preco,0),nf=sel.filter(it=>it.conta).length;
+  $('#shopTot').textContent=sel.length?`${sel.length} ${sel.length>1?'itens marcados':'item marcado'}`+(nf?` · cerca de ${brl(t)} para repor ${nf} ${nf>1?'rolos':'rolo'} pelo último preço`:''):'Nenhum item marcado.';
+}
+function shopText(){
+  const sel=shopSel();if(!sel.length)return '';
+  return `*Lista de compras · ${fdate(today())}*\n`+shopGroups(sel).map(([g,L])=>`\n*${g}*\n`+L.map(it=>`- ${it.nome}: ${it.det} (${it.ptxt})`).join('\n')).join('\n');
+}
+$('#bShop').addEventListener('click',()=>{$('#shopMsg').textContent='';$('#shopTxt').hidden=true;renderShop();$('#ovShop').classList.add('on')});
+$('#sEnd').addEventListener('change',renderShop);
+$('#shopList').addEventListener('change',e=>{const k=e.target.dataset?.k;if(!k)return;e.target.checked?shopOff.delete(k):shopOff.add(k);renderShop()});
+$('#bShopCopy').addEventListener('click',()=>{const t=shopText();if(!t)return $('#shopMsg').textContent='Marque pelo menos um item.';copyText(t,$('#shopMsg'),$('#shopTxt'))});
+$('#bShopCsv').addEventListener('click',()=>{
+  const sel=shopSel();if(!sel.length)return $('#shopMsg').textContent='Marque pelo menos um item.';
+  const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',rows=[['Fornecedor','Item','Motivo','Situação','Último preço R$','Data da compra']];
+  for(const[g,L]of shopGroups(sel))for(const it of L)rows.push([g,it.nome,it.why,it.det,(Math.round(it.preco*100)/100).toString().replace('.',','),fdate(it.data)]);
+  offerFile('lista-de-compras-'+today()+'.csv',new Blob(['﻿'+rows.map(r=>r.map(q).join(';')).join('\n')],{type:'text/csv'}),$('#shopMsg'));
+});
+
+/* ---------- orçamento para o cliente ---------- */
+let orcImg=null,orcCv=null,orcUrl='',orcT=null;
+const loadImg=src=>new Promise(r=>{if(!src)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
+function orcData(){const q=Math.max(1,num($('#oQtd').value)||1),u=num($('#oUnit').value),fr=num($('#oFrete').value);
+  return{nome:$('#oNome').value.trim(),cli:$('#oCli').value.trim(),q,u,fr,tot:q*u+fr,prazo:$('#oPrazo').value.trim(),val:$('#oVal').value.trim(),obs:$('#oObs').value.trim(),emp:$('#oEmp').value.trim(),cont:$('#oCont').value.trim()}}
+function wrapTxt(x,t,w){const out=[];for(const par of String(t).split('\n')){let l='';for(const wd of par.split(/\s+/).filter(Boolean)){const tr=l?l+' '+wd:wd;if(x.measureText(tr).width>w&&l){out.push(l);l=wd}else l=tr}out.push(l)}return out}
+function drawOrc(o,img){
+  const W=1080,P=72,big=document.createElement('canvas');big.width=W;big.height=3200;const x=big.getContext('2d');
+  const F=(s,w=400)=>`${w} ${s}px Archivo, system-ui, sans-serif`,ink='#111',mut='#5d5d5d',acc='#ff5a1f',line='#dcdcdc';
+  const txt=(t,X,Y,f,c,al)=>{x.font=f;x.fillStyle=c;x.textAlign=al||'left';x.fillText(t,X,Y);x.textAlign='left'};
+  const rr=(X,Y,w,h,r)=>{x.beginPath();x.roundRect?x.roundRect(X,Y,w,h,r):x.rect(X,Y,w,h)};
+  x.fillStyle='#fff';x.fillRect(0,0,W,big.height);x.fillStyle=ink;x.fillRect(0,0,W,14);
+  let y=P+34;
+  txt(o.emp||'Orçamento',P,y,F(32,800),ink);txt(fdate(today()),W-P,y,F(26),mut,'right');
+  y+=34;x.fillStyle=ink;x.fillRect(P,y,W-2*P,3);y+=70;
+  txt('Orçamento'+(o.cli?' para '+o.cli:''),P,y,F(30,700),acc);y+=24;
+  x.font=F(66,800);for(const l of wrapTxt(x,o.nome||'Peça',W-2*P)){y+=70;txt(l,P,y,F(66,800),ink)}y+=36;
+  if(img){const bw=W-2*P,bh=Math.min(620,Math.round(bw*img.height/img.width)||620),k=Math.min(bw/img.width,bh/img.height),iw=img.width*k,ih=img.height*k;
+    x.save();rr(P,y,bw,bh,22);x.fillStyle='#f3f3f1';x.fill();x.clip();x.drawImage(img,P+(bw-iw)/2,y+(bh-ih)/2,iw,ih);x.restore();y+=bh+40}
+  const row=(a,b,bold)=>{y+=56;txt(a,P,y,F(30),mut);txt(b,W-P,y,F(32,bold?800:600),ink,'right');y+=20;x.fillStyle=line;x.fillRect(P,y,W-2*P,2)};
+  row('Quantidade',o.q+(o.q>1?' peças':' peça'));row('Preço por peça',brl(o.u));if(o.fr)row('Frete / entrega',brl(o.fr));
+  y+=90;txt('Total',P,y,F(36,700),ink);txt(brl(o.tot),W-P,y+8,F(84,800),acc,'right');y+=40;
+  if(o.prazo)row('Prazo de entrega',o.prazo);if(o.val)row('Orçamento válido por',o.val);
+  if(o.obs){y+=60;x.font=F(30);for(const l of wrapTxt(x,o.obs,W-2*P)){txt(l,P,y,F(30),ink);y+=44}y-=24}
+  y+=70;x.fillStyle=ink;x.fillRect(P,y,W-2*P,3);y+=56;
+  txt(o.cont||o.emp||'',P,y,F(30,700),ink);y+=P-10;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=Math.ceil(y);cv.getContext('2d').drawImage(big,0,0);return cv;
+}
+function orcText(o){return[`*Orçamento${o.emp?' · '+o.emp:''}*`,o.cli?'Para: '+o.cli:'',`Peça: ${o.nome||'Peça'}`,`Quantidade: ${o.q}`,`Preço por peça: ${brl(o.u)}`,o.fr?`Frete / entrega: ${brl(o.fr)}`:'',`*Total: ${brl(o.tot)}*`,o.prazo?'Prazo de entrega: '+o.prazo:'',o.val?'Orçamento válido por: '+o.val:'',o.obs,o.cont?'\n'+o.cont:''].filter(Boolean).join('\n')}
+async function renderOrc(){
+  try{await document.fonts?.load('800 40px Archivo')}catch(e){}
+  const o=orcData();let cv=drawOrc(o,orcImg);
+  try{cv.getContext('2d').getImageData(0,0,1,1)}catch(e){cv=drawOrc(o,null);$('#oFotoMsg').textContent='Não consegui usar essa foto no orçamento.'}
+  orcCv=cv;cv.toBlob(b=>{if(!b)return;if(orcUrl)URL.revokeObjectURL(orcUrl);orcUrl=URL.createObjectURL(b);$('#oPv').src=orcUrl},'image/jpeg',.9);
+}
+const renderOrcSoon=()=>{clearTimeout(orcT);orcT=setTimeout(renderOrc,180)};
+async function openOrc(p,fotoSrc){
+  const c=calc(p);
+  $('#oNome').value=p.nome||'';$('#oCli').value=p.cli||'';$('#oQtd').value=Math.max(1,num(p.qtd)||1);$('#oUnit').value=(Math.round(c.unitPreco*100)/100).toFixed(2);$('#oFrete').value=0;
+  $('#oPrazo').value=S.cfg.orcPrazo||'';$('#oVal').value=S.cfg.orcVal||'7 dias';$('#oObs').value='';$('#oEmp').value=S.cfg.orcEmp||'';$('#oCont').value=S.cfg.orcCont||'';
+  $('#oMsg').textContent='A imagem vai no WhatsApp como foto, e o texto pode ir junto na mensagem.';$('#oTxt').hidden=true;
+  const src=fotoSrc||blob(p.fotoProd)||blob(viewParts(p).find(pt=>pt.foto)?.foto);
+  $('#oFotoMsg').textContent=src?'Usa a foto da peça.':'Sem foto da peça. Você pode escolher uma.';
+  orcImg=await loadImg(src);$('#ovOrc').classList.add('on');renderOrc();
+}
+async function saveOrcCfg(){const o=orcData(),c={...S.cfg,orcEmp:o.emp,orcCont:o.cont,orcPrazo:o.prazo,orcVal:o.val};
+  if(['orcEmp','orcCont','orcPrazo','orcVal'].every(k=>(S.cfg[k]||'')===c[k]))return;try{await store.cfg(c);S.cfg=c}catch(e){}}
+$('#fOrc').addEventListener('input',renderOrcSoon);$('#fOrc').addEventListener('submit',e=>e.preventDefault());
+$('#ovOrc').addEventListener('closed',saveOrcCfg);
+$('#oFoto').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;orcImg=await loadImg(URL.createObjectURL(f));$('#oFotoMsg').textContent=orcImg?'Foto só para este orçamento.':'Não consegui abrir essa foto.';renderOrc()});
+const orcFile=ext=>'orcamento-'+(($('#oNome').value.trim()||'peca').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,40)||'peca')+'-'+today()+'.'+ext;
+const cvBlob=(cv,t,q)=>new Promise(r=>cv.toBlob(r,t,q));
+function jpegPdf(jpg,w,h){
+  const pw=595.28,ph=Math.round(pw*h/w*100)/100,enc=new TextEncoder(),parts=[],off=[];let len=0;
+  const add=b=>{if(typeof b==='string')b=enc.encode(b);parts.push(b);len+=b.length};
+  const obj=(n,...b)=>{off[n]=len;add(n+' 0 obj\n');b.forEach(add);add('\nendobj\n')};
+  add('%PDF-1.4\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  obj(4,`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`,jpg,'\nendstream');
+  const cs=`q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;obj(5,`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`);
+  const xr=len;add('xref\n0 6\n0000000000 65535 f \n'+[1,2,3,4,5].map(n=>String(off[n]).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+$('#bOrcImg').addEventListener('click',async()=>{if(!orcCv)return;saveOrcCfg();offerFile(orcFile('jpg'),await cvBlob(orcCv,'image/jpeg',.92),$('#oMsg'))});
+$('#bOrcPdf').addEventListener('click',async()=>{if(!orcCv)return;saveOrcCfg();const j=new Uint8Array(await(await cvBlob(orcCv,'image/jpeg',.92)).arrayBuffer());offerFile(orcFile('pdf'),jpegPdf(j,orcCv.width,orcCv.height),$('#oMsg'))});
+$('#bOrcTxt').addEventListener('click',()=>{saveOrcCfg();copyText(orcText(orcData()),$('#oMsg'),$('#oTxt'))});
+$('#bOrcForm').addEventListener('click',()=>{const p=readImp();if(!p.nome)return $('#impErr').textContent='Dê um nome à peça antes de fazer o orçamento.';
+  const pv=$('#pvProd');openOrc(p,!fotoProd&&!pv.hidden?pv.src:'')});
+
+
 /* ---------- toast ---------- */
 let tT=null;
 function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=!undo;u.onclick=async()=>{u.hidden=true;$('#toast').classList.remove('on');await undo()};$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),6000)}
@@ -1180,11 +1477,11 @@ function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=
 const VIEWS=['estoque','impressoes','pecas','vendas','impressoras','custos'];
 function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
 addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route()});
-function renderAll(){renderKpis();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc()}
+function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc()}
 
 /* ---------- boot ---------- */
 store=local;
-route();fillCfg();resetImp();resetVen();renderAll();
+route();fillCfg();resetImp();resetVen();openPrt(null,false);renderAll();
 (async()=>{
   const cl=window.claude;
   const [db,smp,dl,as]=await Promise.all(['db','sample','downloads','assets'].map(n=>cl?.use?cl.use(n).catch(()=>null):Promise.resolve(null)));

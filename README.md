@@ -12,6 +12,7 @@ App em um único arquivo HTML para quem trabalha com impressão 3D: controla o e
 - **Placas compartilhadas**: uma impressão com peças diferentes na mesma placa. O filamento sai do estoque uma vez, e o custo é dividido entre as peças (por % ou em partes iguais).
 - **Peças**: galeria com foto da peça, prints das telas, custo por impressora, lucro previsto e peças disponíveis.
 - **Vendas**: preço, custo, canal, cliente, taxas, impostos, frete e pagamento. Relatórios por mês, cliente, canal e peça.
+- **Orçamento e compras**: orçamento para o cliente em imagem ou PDF, lista de compras do que está acabando e leitura de tempo e gramas do arquivo 3MF fatiado.
 - **Custos e margem**: energia, mão de obra, falhas, embalagem, taxas, impostos, margem e outros custos (por hora, por peça ou por mês). Backup em JSON e exportação das vendas em CSV.
 
 ## Como funciona
