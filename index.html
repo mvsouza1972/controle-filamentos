@@ -135,6 +135,17 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .thumb .stk.z{background:var(--bg);color:var(--mut);border:1px solid var(--line)}
 .cb{padding:12px 14px;display:grid;gap:4px}
 .cb .row{justify-content:space-between}
+/* ideas */
+.idea .thumb .stk{background:var(--acc);color:var(--accInk)}
+.idea .cb a{font-weight:700}
+.shots{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.shot{position:relative;width:96px;height:96px;border:1.5px solid var(--line);border-radius:10px;overflow:hidden;background:var(--soft)}
+.shot img{width:100%;height:100%;object-fit:cover}
+.shot button{position:absolute;top:4px;right:4px;min-height:28px;width:28px;padding:0;border-radius:50%;background:var(--bg)}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:14px;display:grid;gap:10px}
+.drop.on{border-color:var(--acc)}
+.linkrow{display:flex;gap:8px;align-items:end}
+.linkrow label{flex:1}
 /* printers */
 .prts{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
 .prt.sel{border-color:var(--acc);outline:2px solid var(--acc)}
@@ -184,6 +195,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <a href="#estoque">Estoque</a>
     <a href="#impressoes">Impressões</a>
     <a href="#pecas">Peças</a>
+    <a href="#ideias">Ideias</a>
     <a href="#vendas">Vendas</a>
     <a href="#impressoras">Impressoras</a>
     <a href="#custos">Custos e margem</a>
@@ -360,6 +372,56 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div class="prts" id="prts"></div>
     </div>
   </div>
+</div></section>
+
+<!-- IDEIAS -->
+<section class="band" id="v-ideias" hidden><div class="wrap">
+  <div class="split">
+    <form id="fIde" autocomplete="off">
+      <div class="row"><h2 id="ideTitle">Nova ideia</h2><span class="sp"></span><button type="button" class="ghost" id="bIdeReset">Limpar</button></div>
+      <p class="note">Guarde aqui as peças que você viu numa plataforma e quer imprimir depois, com o link, os prints e o preço estimado.</p>
+      <fieldset><legend>Modelo</legend><div class="g2">
+        <label class="full">Nome<input id="dNome" required placeholder="Ex.: Vaso espiral"></label>
+        <label>Plataforma<select id="dPlat"><option value="">Escolha…</option><option>MakerWorld</option><option>Printables</option><option>Thingiverse</option><option>Creality Cloud</option><option>Anycubic</option><option>Cults3D</option><option>Outra</option></select></label>
+        <label>Categoria<input id="dCat" list="ideCats" placeholder="Ex.: Decoração"></label>
+        <div class="full linkrow"><label>Link do modelo<input id="dLink" type="url" inputmode="url" placeholder="https://…"></label><a class="btn" id="dOpen" target="_blank" rel="noopener noreferrer" hidden>Abrir</a></div>
+        <label>Prioridade<select id="dPri"><option value="logo">Quero imprimir logo</option><option value="talvez" selected>Talvez</option><option value="dia">Um dia</option></select></label>
+      </div></fieldset>
+      <fieldset><legend>Fotos e prints (até 5)</legend>
+        <div class="drop" id="dDrop">
+          <div class="shots" id="dShots"></div>
+          <div class="row"><label class="btn sm" for="dFile">Escolher fotos</label><input type="file" id="dFile" accept="image/*" multiple hidden><span class="note" id="dMsg">Ou cole um print com Ctrl+V nesta aba. Foto da peça, fatiamento, o que quiser.</span></div>
+        </div>
+      </fieldset>
+      <fieldset><legend>Impressão</legend><div class="g3">
+        <label>Horas<input id="dH" type="number" min="0" step="1" value="0"></label>
+        <label>Minutos<input id="dM" type="number" min="0" max="59" step="1" value="0"></label>
+        <label>Filamento (g)<input id="dG" type="number" min="0" step="0.1" value="0"></label>
+        <label>Material<input id="dMat" list="ideMats" placeholder="PLA"></label>
+        <label>Cores<input id="dCores" type="number" min="1" step="1" value="1"></label>
+        <label>Impressora indicada<select id="dPrt"></select></label>
+      </div>
+      <div class="chk" style="margin-top:10px"><input type="checkbox" id="dAms"><label for="dAms" style="display:inline">Precisa de AMS (multicolor)</label></div>
+      <label style="margin-top:12px">Observações<textarea id="dObs"></textarea></label></fieldset>
+      <p class="err" id="ideErr"></p>
+      <div class="row"><button class="pri" type="submit" id="bSaveIde">Salvar ideia</button><button type="button" id="bIdePeca" hidden>Virar peça</button><span class="sp"></span><button type="button" class="dan" id="bDelIde" hidden>Excluir</button></div>
+    </form>
+    <aside class="panel sticky" aria-live="polite">
+      <h3>Preço estimado</h3>
+      <div class="brk" id="ideBrk" style="margin-top:12px"></div>
+      <div class="price" id="idePrice"></div>
+      <p class="note" id="ideNote"></p>
+    </aside>
+  </div>
+  <div style="margin-top:48px">
+    <div class="row"><h2>Minhas ideias</h2><span class="sp"></span>
+      <label style="flex:0 1 200px">Prioridade<select id="qIdePri"><option value="">Todas</option><option value="logo">Logo</option><option value="talvez">Talvez</option><option value="dia">Um dia</option></select></label>
+      <label style="flex:0 1 240px">Buscar<input id="qIde" type="search" placeholder="Nome, plataforma, categoria"></label>
+    </div>
+    <div class="gal" id="ideGal" style="margin-top:12px"></div>
+  </div>
+  <datalist id="ideCats"><option value="Decoração"><option value="Utilidade"><option value="Brinquedo"><option value="Presente"><option value="Feira"></datalist>
+  <datalist id="ideMats"><option value="PLA"><option value="PETG"><option value="ABS"><option value="ASA"><option value="TPU"><option value="PLA Silk"></datalist>
 </div></section>
 
 <!-- ACESSO (Firebase mode, owner only) -->
@@ -616,9 +678,9 @@ const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">
 
 const PAL=[['Preto','#1b1b1b'],['Branco','#f4f4f2'],['Cinza','#8a8d91'],['Prata','#c0c4c8'],['Vermelho','#d71920'],['Laranja','#ff6a13'],['Amarelo','#ffd100'],['Verde','#00a650'],['Verde-oliva','#6b7a3a'],['Azul','#0057b8'],['Azul-claro','#5bc2e7'],['Azul-marinho','#1f2a56'],['Roxo','#6d3fa0'],['Rosa','#f49ac1'],['Magenta','#d0127a'],['Marrom','#6b4226'],['Bege','#d9c3a0'],['Dourado','#c9a227'],['Cobre','#b56a3b'],['Natural','#e9e4d4'],['Transparente','#dfe9ec'],['Madeira','#a47449']];
 const DEF={w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,taxOn:false,taxFix:0,impoOn:true,impo:6,marg:40,minMat:500,outros:[]};
-const KINDS=['fil','prt','ace','pla','imp','ven'];
+const KINDS=['fil','prt','ace','pla','imp','ven','ide'];
 
-let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],cfg:{...DEF}};
+let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],ide:[],cfg:{...DEF}};
 let store=null,assets=null,sample=null,downloads=null;
 
 /* ---------- storage ---------- */
@@ -1272,7 +1334,7 @@ $('#iImport').addEventListener('change',async e=>{
     $('#bkMsg').textContent='Importando…';
     for(const k of KINDS)for(const o of A(k))await store.put(k,o);
     if(d.cfg)await store.cfg({...DEF,...d.cfg});
-    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('prt').length} impressoras, ${A('ace').length} acessórios, ${A('imp').length} peças e ${A('ven').length} vendas.`;
+    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('prt').length} impressoras, ${A('ace').length} acessórios, ${A('imp').length} peças, ${A('ven').length} vendas e ${A('ide').length} ideias.`;
   }catch(err){$('#bkMsg').textContent='Arquivo inválido.'}
 });
 
@@ -1517,13 +1579,124 @@ $('#bOrcForm').addEventListener('click',()=>{const p=readImp();if(!p.nome)return
 
 /* ---------- toast ---------- */
 let tT=null;
+/* ---------- ideias (catálogo do que imprimir depois) ---------- */
+// idea: {id,nome,plat,cat,link,pri,fotos:[ids],min,g,mat,cores,ams,prt,obs,criado}
+const PRI={logo:'Logo',talvez:'Talvez',dia:'Um dia'},PRI_ORD={logo:0,talvez:1,dia:2};
+const IDE_MAX=5,FIL_KG_DEF=100;
+let editIde=null,ideFotos=[],ideBusy=0;
+const ideById=id=>byId('ide',id);
+function safeLink(v){v=String(v||'').trim();if(!v)return'';if(!/^[a-z][\w+.-]*:/i.test(v))v='https://'+v;return /^https?:\/\/[^\s<>"']+$/i.test(v)?v:''}
+function filKgFor(mat){
+  const m=String(mat||'').trim().toLowerCase(),ok=f=>num(f.peso)>0&&num(f.preco)>0;
+  let L=S.fil.filter(f=>ok(f)&&m&&String(f.mat||'').toLowerCase()===m);if(!L.length)L=S.fil.filter(ok);
+  if(!L.length)return{kg:FIL_KG_DEF,est:true};
+  const p=L.reduce((s,f)=>s+num(f.preco),0),w=L.reduce((s,f)=>s+num(f.peso),0);return{kg:p/w*1000,est:false};
+}
+function ideCalc(d){
+  const fk=filKgFor(d.mat),fil=num(d.g)*fk.kg/1000;
+  const c=calc({qtd:1,sit:'ok',prep:S.cfg.prep??10,partes:[{nome:'',prt:d.prt||'',min:num(d.min),itens:[]}],aces:[],extra:fil,marg:'',real:''});
+  return{...c,filEst:fil,fk};
+}
+function ideOptions(sel){
+  const L=[...S.prt].filter(r=>r.ativa!==false||r.id===sel).sort((a,b)=>String(a.nome).localeCompare(String(b.nome)));
+  return `<option value="">Qualquer uma (impressora padrão)</option>`+L.map(r=>`<option value="${esc(r.id)}"${r.id===sel?' selected':''}>${esc(r.nome)}</option>`).join('');
+}
+function readIde(){
+  return{...(editIde||{}),id:editIde?.id||uid(),nome:$('#dNome').value.trim(),plat:$('#dPlat').value,cat:$('#dCat').value.trim(),link:safeLink($('#dLink').value),pri:$('#dPri').value,
+    fotos:ideFotos.slice(0,IDE_MAX),min:num($('#dH').value)*60+num($('#dM').value),g:num($('#dG').value),mat:$('#dMat').value.trim(),cores:Math.max(1,num($('#dCores').value)||1),
+    ams:$('#dAms').checked,prt:$('#dPrt').value,obs:$('#dObs').value.trim(),criado:editIde?.criado||Date.now()};
+}
+function resetIde(d){
+  editIde=d||null;d=d||{pri:'talvez',cores:1,fotos:[]};
+  $('#dNome').value=d.nome||'';$('#dPlat').value=d.plat||'';$('#dCat').value=d.cat||'';$('#dLink').value=d.link||'';$('#dPri').value=d.pri||'talvez';
+  $('#dH').value=Math.floor(num(d.min)/60);$('#dM').value=Math.round(num(d.min)%60);$('#dG').value=num(d.g);$('#dMat').value=d.mat||'';$('#dCores').value=d.cores||1;
+  $('#dAms').checked=!!d.ams;$('#dPrt').innerHTML=ideOptions(d.prt||'');$('#dObs').value=d.obs||'';
+  ideFotos=[...(d.fotos||[])];renderShots();
+  $('#ideTitle').textContent=editIde?'Editar ideia':'Nova ideia';$('#bSaveIde').textContent=editIde?'Salvar alterações':'Salvar ideia';
+  $('#bDelIde').hidden=!editIde;$('#bDelIde').dataset.sure='';$('#bDelIde').textContent='Excluir';$('#bIdePeca').hidden=!editIde;$('#ideErr').textContent='';
+  $('#dMsg').textContent=assets?'Ou cole um print com Ctrl+V nesta aba. Foto da peça, fatiamento, o que quiser.':'Fotos só são guardadas com o app conectado.';
+  ideLinkBtn();renderIdePrice();
+}
+function ideLinkBtn(){const u=safeLink($('#dLink').value),a=$('#dOpen');a.hidden=!u;if(u)a.href=u;else a.removeAttribute('href')}
+function renderShots(){
+  const box=$('#dShots');if(!box)return;
+  box.innerHTML=ideFotos.map((id,i)=>{const u=blob(id);return `<div class="shot">${u?`<img src="${esc(u)}" alt="Foto ${i+1}">`:''}<button type="button" class="ghost" data-shotdel="${i}" aria-label="Remover foto ${i+1}">✕</button></div>`}).join('')+(ideBusy?`<span class="note">Enviando ${ideBusy} foto${ideBusy>1?'s':''}…</span>`:'');
+}
+async function addIdeFotos(files){
+  files=[...files].filter(f=>f&&/^image\//.test(f.type));if(!files.length)return;
+  if(!assets){$('#dMsg').textContent='Fotos só são guardadas com o app conectado.';return}
+  const room=IDE_MAX-ideFotos.length-ideBusy;
+  if(room<=0){$('#dMsg').textContent='Já tem 5 fotos. Remova uma para colocar outra.';return}
+  const take=files.slice(0,room);ideBusy+=take.length;renderShots();
+  let fail=0;
+  for(const f of take){const id=await upload(await compressPhoto(f),PHOTO_SMALL);ideBusy--;if(id)ideFotos.push(id);else fail++;renderShots()}
+  $('#dMsg').textContent=fail?'Não foi possível guardar '+fail+' foto(s).':files.length>take.length?'Guardei '+take.length+'. O limite é 5 fotos por ideia.':'Foto guardada. Clique em Salvar para manter na ideia.';
+}
+function renderIdePrice(){
+  const d=readIde(),c=ideCalc(d);
+  const R=[['Filamento',c.filEst,gr(d.g)],['Energia',c.ene,hm(c.H*60)],['Máquinas e manutenção',c.maq],['Trabalho',c.mao,(S.cfg.prep??10)+' min'],['Outros custos',c.out],['Embalagem',c.emb],['Reserva para falhas',c.falha,pct(S.cfg.fal)]];
+  $('#ideBrk').innerHTML=R.map(r=>`<div><span>${r[0]}${r[2]?` <span class="meta">${esc(r[2])}</span>`:''}</span><b>${brl(r[1])}</b></div>`).join('');
+  $('#idePrice').innerHTML=`<div class="row" style="justify-content:space-between;margin-top:12px"><span>Custo estimado</span><b>${brl(c.custo)}</b></div><div class="row" style="justify-content:space-between"><span>Preço sugerido</span><b style="font-size:24px">${brl(c.sug)}</b></div><div class="row" style="justify-content:space-between"><span class="meta">Lucro com esse preço</span><span class="meta">${brl(c.lucro)}</span></div>`;
+  $('#ideNote').textContent=(c.fk.est?`Filamento estimado a ${brl(FIL_KG_DEF)} o kg até você cadastrar rolos no Estoque.`:`Filamento a ${brl(c.fk.kg)} o kg, média dos seus rolos${d.mat?' de '+d.mat:''}.`)+' Usa os custos e a margem da aba Custos.';
+}
+function renderIdeas(){
+  const g=$('#ideGal');if(!g)return;
+  if(document.activeElement!==$('#dPrt')){const v=$('#dPrt').value;$('#dPrt').innerHTML=ideOptions(v)}
+  if(!$('#v-ideias').hidden)renderIdePrice();
+  if(!S.ide.length){g.innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma ideia guardada</h3><p>Viu uma peça legal no MakerWorld, Printables ou outra plataforma? Cole o link e os prints no formulário acima.</p></div>`;return}
+  const q=$('#qIde').value.trim().toLowerCase(),fp=$('#qIdePri').value;
+  const L=[...S.ide].filter(d=>(!fp||d.pri===fp)&&(!q||[d.nome,d.plat,d.cat,d.mat,d.obs].join(' ').toLowerCase().includes(q)))
+    .sort((a,b)=>(PRI_ORD[a.pri]??1)-(PRI_ORD[b.pri]??1)||(b.criado||0)-(a.criado||0));
+  if(!L.length){g.innerHTML=`<div class="empty" style="grid-column:1/-1">Nenhuma ideia com esse filtro.</div>`;return}
+  g.innerHTML=L.map(d=>{const c=ideCalc(d),u=blob((d.fotos||[])[0]),lk=safeLink(d.link),n=(d.fotos||[]).length;
+    return `<article class="card idea" data-ide="${esc(d.id)}"><div class="thumb">${u?`<img src="${esc(u)}" alt="${esc(d.nome)}" loading="lazy">`:'<span class="meta">Sem foto</span>'}<span class="stk">${esc(PRI[d.pri]||'Talvez')}</span></div>
+    <div class="cb"><b>${esc(d.nome||'Sem nome')}</b><div class="meta">${[d.plat,d.cat,d.mat,d.cores>1?d.cores+' cores':'',d.ams?'AMS':''].filter(Boolean).map(esc).join(' · ')}</div>
+    <div class="meta">${hm(d.min)} · ${gr(d.g)}${n>1?` · ${n} fotos`:''}${d.prt?' · '+esc(prtSpec(d.prt).nome):''}</div>
+    <div class="row"><span>Sugerido <b>${brl(c.sug)}</b></span>${lk?`<a href="${esc(lk)}" target="_blank" rel="noopener noreferrer">Abrir modelo</a>`:''}</div></div></article>`}).join('');
+}
+$('#fIde').addEventListener('input',e=>{if(e.target.id==='dLink')ideLinkBtn();renderIdePrice()});
+$('#fIde').addEventListener('change',renderIdePrice);
+$('#dLink').addEventListener('blur',()=>{const v=$('#dLink').value.trim();if(v){const u=safeLink(v);if(u)$('#dLink').value=u}ideLinkBtn()});
+$('#bIdeReset').addEventListener('click',()=>resetIde());
+$('#dFile').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';addIdeFotos(f)});
+$('#dShots').addEventListener('click',e=>{const b=e.target.closest('[data-shotdel]');if(!b)return;ideFotos.splice(num(b.dataset.shotdel),1);renderShots();$('#dMsg').textContent='Foto removida. Clique em Salvar para confirmar.'});
+document.addEventListener('paste',e=>{
+  if($('#v-ideias').hidden||$('.ov.on'))return;
+  const fs=[...(e.clipboardData?.items||[])].filter(i=>i.kind==='file'&&/^image\//.test(i.type)).map(i=>i.getAsFile()).filter(Boolean);
+  if(!fs.length)return;e.preventDefault();addIdeFotos(fs);
+});
+$('#dDrop').addEventListener('dragover',e=>{e.preventDefault();$('#dDrop').classList.add('on')});
+$('#dDrop').addEventListener('dragleave',()=>$('#dDrop').classList.remove('on'));
+$('#dDrop').addEventListener('drop',e=>{e.preventDefault();$('#dDrop').classList.remove('on');addIdeFotos(e.dataTransfer?.files||[])});
+$('#fIde').addEventListener('submit',async e=>{
+  e.preventDefault();const d=readIde();
+  if(!d.nome)return $('#ideErr').textContent='Dê um nome para a ideia.';
+  if($('#dLink').value.trim()&&!d.link)return $('#ideErr').textContent='O link precisa começar com http:// ou https://.';
+  if(ideBusy)return $('#ideErr').textContent='Espere as fotos terminarem de enviar.';
+  try{await store.put('ide',d);toast(editIde?'Ideia atualizada':'Ideia guardada');resetIde(ideById(d.id)||d)}catch(err){$('#ideErr').textContent='Não foi possível salvar.'}
+});
+$('#bDelIde').addEventListener('click',async e=>{
+  const b=e.currentTarget;if(!editIde)return;
+  if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar exclusão';return}
+  const d=editIde;try{await store.del('ide',d.id);for(const id of d.fotos||[]){try{await assets?.del?.(id)}catch(err){}}toast('Ideia excluída');resetIde()}catch(err){$('#ideErr').textContent='Não foi possível excluir.'}
+});
+$('#bIdePeca').addEventListener('click',()=>{
+  const d=readIde();location.hash='impressoes';resetImp();
+  $('#iNome').value=d.nome;$('#parts').innerHTML='';addPart({nome:'',prt:d.prt||'',min:d.min,itens:[{fid:'',g:d.g||''}],foto:''});
+  $('#iObs').value=[d.plat&&('Plataforma: '+d.plat),d.link,d.obs].filter(Boolean).join('\n');renderPrice();
+  setTimeout(()=>$('#fImp').scrollIntoView({behavior:'smooth'}),50);toast('Peça preenchida com a ideia. Escolha o rolo e salve.');
+});
+$('#ideGal').addEventListener('click',e=>{if(e.target.closest('a'))return;const c=e.target.closest('[data-ide]');if(!c)return;resetIde(ideById(c.dataset.ide));$('#fIde').scrollIntoView({behavior:'smooth'})});
+$('#qIde').addEventListener('input',renderIdeas);$('#qIdePri').addEventListener('change',renderIdeas);
+addEventListener('hashchange',()=>{if(location.hash==='#ideias')renderIdePrice()});
+
 function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=!undo;u.onclick=async()=>{u.hidden=true;$('#toast').classList.remove('on');await undo()};$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),6000)}
 
 /* ---------- views ---------- */
-const VIEWS=['estoque','impressoes','pecas','vendas','impressoras','custos','acesso'];
+const VIEWS=['estoque','impressoes','pecas','ideias','vendas','impressoras','custos','acesso'];
 function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
 addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route()});
-function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc()}
+function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc();renderIdeas()}
 
 /* ---------- Firebase mode (outside Claude) ---------- */
 async function startFirebase(){
@@ -1551,7 +1724,7 @@ async function startFirebase(){
     const dono=me.papel==='dono';$('#navAcesso').hidden=!dono;
     store=fbStore(F,db);assets=fbAssets(F,db);
     fotoLoad=async id=>{try{const s=await F.getDoc(F.doc(db,'fotos',id));if(s.exists()){FOTO[id]=s.data().d;refreshPhotos()}}catch(e){}};
-    $('#msgProd').textContent='Aparece na galeria de peças.';
+    $('#msgProd').textContent='Aparece na galeria de peças.';$('#dMsg').textContent='Ou cole um print com Ctrl+V nesta aba. Foto da peça, fatiamento, o que quiser.';
     setMode('Carregando dados…');store.listen();
     if(dono)accListen(F,db,mail);
   });
@@ -1575,7 +1748,7 @@ function fbAssets(F,db){
     let url='';for(const [mx,q] of ladder||[[1280,.75],[1000,.65],[800,.55]]){const r=await shrink(b,mx);const sm=await new Promise(res=>{const c=document.createElement('canvas');createImageBitmap(r).then(bm=>{c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);res(c.toDataURL('image/jpeg',q))}).catch(()=>res(''))});url=sm;if(sm&&sm.length<lim)break}
     if(!url||url.length>=1000000)throw{code:'too_big'};
     const id='fb_'+uid();await F.setDoc(F.doc(db,'fotos',id),{d:url,criado:Date.now()});FOTO[id]=url;return{id};
-  }};
+  },async del(id){if(/^fb_[\w-]+$/.test(id||''))await F.deleteDoc(F.doc(db,'fotos',id))}};
 }
 function refreshPhotos(){
   renderAll();
@@ -1583,6 +1756,7 @@ function refreshPhotos(){
   showPv($('#pvProd'),fotoProd);
   $$('#parts .part').forEach(d=>{const im=d.querySelector('.pPv'),id=d.dataset.foto;if(im&&id&&!im.getAttribute('src'))showPv(im,id)});
   if($('#ovPla').classList.contains('on')&&plaFoto)showPv($('#lPv'),plaFoto);
+  renderShots();
 }
 function accListen(F,db,mine){
   F.onSnapshot(F.collection(db,'acesso'),s=>{
@@ -1600,7 +1774,7 @@ function accListen(F,db,mine){
 
 /* ---------- boot ---------- */
 store=local;
-route();fillCfg();resetImp();resetVen();openPrt(null,false);renderAll();
+route();fillCfg();resetImp();resetVen();openPrt(null,false);resetIde();renderAll();
 (async()=>{
   const cl=window.claude;
   if(!cl?.use){
