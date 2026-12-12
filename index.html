@@ -799,7 +799,7 @@ function dbStore(db){
       const t=setTimeout(()=>setMode('Os dados ainda não carregaram. Verifique a conexão.'),10000);
       const done=()=>{clearTimeout(t);setMode('Salvo na sua conta Claude')};
       for(const k of KINDS)col[k].onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache)done();renderAll()},e=>{clearTimeout(t);setMode('Erro ao ler dados: '+e.code)});
-      cfgDoc.onSnapshot(s=>{cfgReady=true;if(s.exists){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
+      cfgDoc.onSnapshot(s=>{cfgReady=true;if(s.exists){S.cfg={...DEF,...s.data()};fillCfg()}syncVenDef();renderAll()},()=>{});
     }
   };
 }
@@ -1333,6 +1333,7 @@ function venImpOptions(sel){
   const L=[...S.imp].filter(p=>p.sit!=='falha'&&(availOf(p,editVen?.id)>0||p.id===sel)).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
   return `<option value="">Peça sem registro de impressão</option>`+L.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.nome)} · ${fdate(p.data)} · ${availOf(p,editVen?.id)} disponível(is)</option>`).join('');
 }
+function syncVenDef(){if(editVen||$('#vUnit').value!=='')return;$('#vImpo').value=impoPct();if($('#vTax').dataset.auto)$('#vTax').value=platFee();$('#vImpo').dispatchEvent(new Event('input',{bubbles:true}))}
 function resetVen(v,impId){
   editVen=v||null;delete $('#fVen').dataset.ped;
   v=v||{data:today(),qtd:1,impId:impId||'',taxR:platFee(),impo:impoPct(),frete:0,pago:true};
@@ -2129,7 +2130,7 @@ function fbStore(F,db){
     listen(){
       const t=setTimeout(()=>setMode('Os dados ainda não carregaram. Verifique a conexão.'),10000);
       for(const k of KINDS)F.onSnapshot(F.collection(db,k),s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache){clearTimeout(t);setMode('Salvo na nuvem')}renderAll()},e=>{clearTimeout(t);setMode('Sem permissão para ler os dados ('+e.code+').')});
-      F.onSnapshot(F.doc(db,'cfg','main'),s=>{cfgReady=true;if(s.exists()){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
+      F.onSnapshot(F.doc(db,'cfg','main'),s=>{cfgReady=true;if(s.exists()){S.cfg={...DEF,...s.data()};fillCfg()}syncVenDef();renderAll()},()=>{});
     }
   };
 }
