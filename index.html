@@ -1918,7 +1918,7 @@ $('#bQrAll').addEventListener('click',()=>{const L=[...S.fil].filter(f=>restOf(f
 
 /* ---------- importar vendas da Shopee (só lê a planilha que o Marcus escolhe) ---------- */
 const SHP=[['id','Número do pedido',/^(id|n[uú]mero) do pedido/i,1],['data','Data',/data de cria[cç][aã]o|data do pedido|^data/i,1],['prod','Produto',/nome do produto|^produto/i,1],['var','Variação',/nome da varia|varia[cç][aã]o/i,0],
-  ['qtd','Quantidade',/^quantidade$|quantidade/i,1],['unit','Preço por peça',/pre[cç]o acordado|pre[cç]o de venda|pre[cç]o original|^pre[cç]o/i,1],['sub','Subtotal (se não houver preço)',/subtotal do produto|subtotal/i,0],
+  ['qtd','Quantidade',/^quantidade$|quantidade/i,1],['unit','Preço por peça',[/pre[cç]o acordado/i,/pre[cç]o de venda/i,/pre[cç]o original/i,/^pre[cç]o/i],1],['sub','Subtotal (se não houver preço)',/subtotal do produto|subtotal/i,0],
   ['fee1','Taxa 1',/taxa de comiss/i,0],['fee2','Taxa 2',/taxa de servi/i,0],['fee3','Taxa 3',/taxa de transa/i,0],['cli','Cliente',/nome de usu[aá]rio|comprador|nome do destinat/i,0],['st','Situação',/status do pedido|^status|situa[cç][aã]o/i,0]];
 let XL=null,shp=null;
 async function xlLib(){if(XL)return XL;XL=await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/xlsx.mjs');return XL}
@@ -1948,12 +1948,12 @@ $('#bShopee').addEventListener('click',()=>{shp=null;$('#shpMap').hidden=true;$(
 $('#shpFile').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;$('#shpMsg').textContent='Lendo a planilha…';$('#shpMap').hidden=true;
   let X;try{X=await xlLib()}catch(err){$('#shpMsg').textContent='Não consegui carregar o leitor de planilhas. Confira a internet e tente de novo.';return}
-  try{const wb=X.read(await f.arrayBuffer(),{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],A=X.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+  try{const ab=await f.arrayBuffer();let wb;if(/\.(csv|txt)$/i.test(f.name)){let t=new TextDecoder('utf-8').decode(ab);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(ab);wb=X.read(t.replace(/^\uFEFF/,''),{type:'string',raw:true})}else wb=X.read(ab,{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]],A=X.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
     let h=A.findIndex((r,i)=>i<15&&r.some(c=>/pedido/i.test(String(c))));if(h<0)h=0;
     const head=A[h].map(c=>String(c).trim()),rows=A.slice(h+1).filter(r=>r.some(c=>String(c).trim()!==''));
     if(!rows.length){$('#shpMsg').textContent='A planilha está vazia.';return}
     shp={head,rows};
-    $('#shpCols').innerHTML=SHP.map(([k,lab,re,req])=>{const g=head.findIndex(c=>re.test(c));return `<label>${lab}${req?'':' (opcional)'}<select id="shpC_${k}"><option value="">—</option>${head.map((c,i)=>`<option value="${i}"${i===g?' selected':''}>${esc(c||'Coluna '+(i+1))}</option>`).join('')}</select></label>`}).join('');
+    $('#shpCols').innerHTML=SHP.map(([k,lab,re,req])=>{let g=-1;for(const x of [].concat(re)){g=head.findIndex(c=>x.test(c));if(g>=0)break}return `<label>${lab}${req?'':' (opcional)'}<select id="shpC_${k}"><option value="">—</option>${head.map((c,i)=>`<option value="${i}"${i===g?' selected':''}>${esc(c||'Coluna '+(i+1))}</option>`).join('')}</select></label>`}).join('');
     $('#shpMsg').textContent=`${f.name}: ${rows.length} linhas.`;$('#shpMap').hidden=false;renderShp();
   }catch(err){$('#shpMsg').textContent='Não consegui ler esse arquivo. Use a planilha exportada da Shopee (.xlsx ou .csv).'}
 });
