@@ -135,6 +135,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .thumb .stk.z{background:var(--bg);color:var(--mut);border:1px solid var(--line)}
 .cb{padding:12px 14px;display:grid;gap:4px}
 .cb .row{justify-content:space-between}
+/* orders */
+.pst{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--soft);white-space:nowrap}
+.pst.late{background:var(--bad);color:#fff}
+.pst.soon{background:var(--acc);color:var(--accInk)}
+.pst.done{color:var(--mut)}
 /* ideas */
 .idea .thumb .stk{background:var(--acc);color:var(--accInk)}
 .idea .cb a{font-weight:700}
@@ -193,6 +198,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="kpis" id="kpis"></div>
   <nav id="nav">
     <a href="#estoque">Estoque</a>
+    <a href="#pedidos">Pedidos</a>
     <a href="#impressoes">Impressões</a>
     <a href="#pecas">Peças</a>
     <a href="#ideias">Ideias</a>
@@ -374,6 +380,44 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div class="row" style="margin-bottom:12px"><h2>Minhas impressoras</h2><span class="sp"></span><button type="button" id="bNewPrt">Nova impressora</button></div>
       <div class="prts" id="prts"></div>
     </div>
+  </div>
+</div></section>
+
+<!-- PEDIDOS -->
+<section class="band" id="v-pedidos" hidden><div class="wrap">
+  <div class="split">
+    <form id="fPed" autocomplete="off">
+      <div class="row"><h2 id="pedTitle">Novo pedido</h2><span class="sp"></span><button type="button" class="ghost" id="bPedReset">Limpar</button></div>
+      <p class="note">Encomendas e pedidos com prazo: do orçamento até a entrega. Quando ficar pronto, registre a venda com um clique.</p>
+      <fieldset><legend>Cliente</legend><div class="g2">
+        <label>Cliente<input id="eCli" list="clis" required placeholder="Nome"></label>
+        <label>Contato<input id="eCont" placeholder="WhatsApp, Instagram…"></label>
+        <label>Canal<input id="eCanal" list="canais" placeholder="Shopee, WhatsApp, direto…"></label>
+        <label>Prazo de entrega<input id="ePrazo" type="date"></label>
+      </div></fieldset>
+      <fieldset><legend>O que foi pedido</legend><div class="g2">
+        <label class="full">Descrição<input id="eDesc" required placeholder="Ex.: 20 chaveiros com logo, azul e branco"></label>
+        <label>Quantidade<input id="eQtd" type="number" min="1" step="1" value="1"></label>
+        <label>Peça já registrada (opcional)<select id="eImp"></select></label>
+        <label>Valor combinado R$ (total)<input id="eVal" type="number" min="0" step="0.01"></label>
+        <label>Sinal recebido R$<input id="eSinal" type="number" min="0" step="0.01" value="0"></label>
+        <label>Situação<select id="eSit"><option value="orc">Orçamento enviado</option><option value="conf">Confirmado</option><option value="imp">Imprimindo</option><option value="pronto">Pronto</option><option value="entregue">Entregue</option><option value="cancel">Cancelado</option></select></label>
+      </div>
+      <label style="margin-top:12px">Observações<textarea id="eObs" placeholder="Cores, tamanho, personalização, endereço…"></textarea></label></fieldset>
+      <p class="err" id="pedErr"></p>
+      <div class="row"><button class="pri" type="submit" id="bSavePed">Salvar pedido</button><button type="button" id="bPedVenda" hidden>Registrar venda</button><span class="sp"></span><button type="button" class="dan" id="bDelPed" hidden>Excluir</button></div>
+    </form>
+    <aside class="panel sticky" aria-live="polite">
+      <h3>Resumo dos pedidos</h3>
+      <div class="brk" id="pedSum" style="margin-top:12px"></div>
+    </aside>
+  </div>
+  <div style="margin-top:48px">
+    <div class="row"><h2>Pedidos</h2><span class="sp"></span>
+      <label style="flex:0 1 200px">Mostrar<select id="qPedSit"><option value="open">Em aberto</option><option value="all">Todos</option><option value="entregue">Entregues</option><option value="cancel">Cancelados</option></select></label>
+      <label style="flex:0 1 240px">Buscar<input id="qPed" type="search" placeholder="Cliente, descrição, canal"></label>
+    </div>
+    <div class="scroll" style="margin-top:12px"><table class="stack" id="tPed"><thead><tr><th>Prazo</th><th>Cliente</th><th>Pedido</th><th class="n">Valor</th><th class="n">A receber</th><th>Situação</th><th></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div></section>
 
@@ -684,9 +728,9 @@ const opts=a=>[...new Set(a.filter(Boolean))].map(v=>`<option value="${esc(v)}">
 
 const PAL=[['Preto','#1b1b1b'],['Branco','#f4f4f2'],['Cinza','#8a8d91'],['Prata','#c0c4c8'],['Vermelho','#d71920'],['Laranja','#ff6a13'],['Amarelo','#ffd100'],['Verde','#00a650'],['Verde-oliva','#6b7a3a'],['Azul','#0057b8'],['Azul-claro','#5bc2e7'],['Azul-marinho','#1f2a56'],['Roxo','#6d3fa0'],['Rosa','#f49ac1'],['Magenta','#d0127a'],['Marrom','#6b4226'],['Bege','#d9c3a0'],['Dourado','#c9a227'],['Cobre','#b56a3b'],['Natural','#e9e4d4'],['Transparente','#dfe9ec'],['Madeira','#a47449']];
 const DEF={meta:0,w:150,kwh:0.85,imp:3500,vida:5000,man:0.3,mao:25,prep:10,fal:5,emb:1.5,tax:0,taxOn:false,taxFix:0,impoOn:true,impo:6,marg:40,minMat:500,outros:[]};
-const KINDS=['fil','prt','ace','pla','imp','ven','ide'];
+const KINDS=['fil','prt','ace','pla','imp','ven','ide','ped'];
 
-let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],ide:[],cfg:{...DEF}};
+let S={fil:[],prt:[],ace:[],pla:[],imp:[],ven:[],ide:[],ped:[],cfg:{...DEF}};
 let store=null,assets=null,sample=null,downloads=null;
 
 /* ---------- storage ---------- */
@@ -708,7 +752,7 @@ function dbStore(db){
       const t=setTimeout(()=>setMode('Os dados ainda não carregaram. Verifique a conexão.'),10000);
       const done=()=>{clearTimeout(t);setMode('Salvo na sua conta Claude')};
       for(const k of KINDS)col[k].onSnapshot(s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache)done();renderAll()},e=>{clearTimeout(t);setMode('Erro ao ler dados: '+e.code)});
-      cfgDoc.onSnapshot(s=>{if(s.exists){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
+      cfgDoc.onSnapshot(s=>{cfgReady=true;if(s.exists){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
     }
   };
 }
@@ -1243,7 +1287,7 @@ function venImpOptions(sel){
   return `<option value="">Peça sem registro de impressão</option>`+L.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.nome)} · ${fdate(p.data)} · ${availOf(p,editVen?.id)} disponível(is)</option>`).join('');
 }
 function resetVen(v,impId){
-  editVen=v||null;
+  editVen=v||null;delete $('#fVen').dataset.ped;
   v=v||{data:today(),qtd:1,impId:impId||'',taxR:platFee(),impo:impoPct(),frete:0,pago:true};
   $('#vImp').innerHTML=venImpOptions(v.impId);$('#vImp').value=v.impId||'';
   $('#vProd').value=v.prod||'';$('#vData').value=v.data||today();$('#vQtd').value=v.qtd||1;
@@ -1281,7 +1325,7 @@ $('#fVen').addEventListener('submit',async e=>{
   if(!v.prod)return $('#venErr').textContent='Escolha a peça ou escreva o nome dela.';
   if(!(v.unit>0))return $('#venErr').textContent='Informe o preço por peça.';
   const was=!!editVen;
-  try{await store.put('ven',v);resetVen();toast(was?'Venda atualizada':'Venda registrada')}catch(err){$('#venErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
+  const pid=$('#fVen').dataset.ped;try{await store.put('ven',v);if(pid&&!was){const o=pedById(pid);if(o)await savePedObj({...o,vendaId:v.id})}resetVen();toast(was?'Venda atualizada':pid?'Venda registrada e ligada ao pedido':'Venda registrada')}catch(err){$('#venErr').textContent='Não foi possível salvar: '+(err.message||err.code)}
 });
 function inPer(d){
   const per=$('#vPer').value,t=new Date(),ym=today().slice(0,7);d=d||'';
@@ -1328,10 +1372,10 @@ function fillCfg(){
   $('#others').innerHTML=(S.cfg.outros||[]).map(otherRow).join('');
   $('#cfgMsg').textContent=`Custos mensais rateados por ${Math.round(monthlyHours()).toLocaleString('pt-BR')} h de máquina/mês (${num(S.cfg.meta)>0?`${Math.max(1,activePrts())} impressora(s) × ${num(S.cfg.meta)} h × 30 dias`:'média dos últimos 90 dias'}).`;
 }
-let cfgT=null,cfgBusy=false;
+let cfgT=null,cfgBusy=false,cfgReady=false;
 function cfgToggles(){$('#cTaxFix').disabled=$('#cTaxOn').value!=='sim';$('#cImpo').disabled=$('#cImpoOn').value!=='sim'}
 function readCfg(){const c={...S.cfg};for(const[k,el]of Object.entries(CF))c[k]=num($('#'+el).value);c.taxOn=$('#cTaxOn').value==='sim';c.impoOn=$('#cImpoOn').value==='sim';c.outros=$$('#others .item').map(r=>({n:r.querySelector('.oN').value.trim(),v:num(r.querySelector('.oV').value),t:r.querySelector('.oT').value}));return c}
-function saveCfgSoon(){clearTimeout(cfgT);cfgT=setTimeout(async()=>{if(cfgBusy)return saveCfgSoon();cfgBusy=true;const c=readCfg();try{await store.cfg(c);S.cfg=c;$('#cfgMsg').textContent='Custos salvos.';renderAll()}catch(e){$('#cfgMsg').textContent='Não foi possível salvar os custos.'}cfgBusy=false},700)}
+function saveCfgSoon(){clearTimeout(cfgT);if(!cfgReady&&store!==local){$('#cfgMsg').textContent='Espere os dados carregarem para mudar os custos.';return}cfgT=setTimeout(async()=>{if(cfgBusy)return saveCfgSoon();cfgBusy=true;const c=readCfg();try{await store.cfg(c);S.cfg=c;$('#cfgMsg').textContent='Custos salvos.';renderAll()}catch(e){$('#cfgMsg').textContent='Não foi possível salvar os custos.'}cfgBusy=false},700)}
 $('#fCfg').addEventListener('input',saveCfgSoon);$('#fCfg').addEventListener('change',()=>{cfgToggles();saveCfgSoon()});
 $('#fCfg').addEventListener('submit',e=>e.preventDefault());
 $('#bAddOther').addEventListener('click',()=>{$('#others').insertAdjacentHTML('beforeend',otherRow({t:'mes'}));$('#others .item:last-child .oN').focus()});
@@ -1355,7 +1399,7 @@ $('#iImport').addEventListener('change',async e=>{
     $('#bkMsg').textContent='Importando…';
     for(const k of KINDS)for(const o of A(k))await store.put(k,o);
     if(d.cfg)await store.cfg({...DEF,...d.cfg});
-    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('prt').length} impressoras, ${A('ace').length} acessórios, ${A('imp').length} peças, ${A('ven').length} vendas e ${A('ide').length} ideias.`;
+    $('#bkMsg').textContent=`Importados ${A('fil').length} rolos, ${A('prt').length} impressoras, ${A('ace').length} acessórios, ${A('imp').length} peças, ${A('ven').length} vendas, ${A('ide').length} ideias e ${A('ped').length} pedidos.`;
   }catch(err){$('#bkMsg').textContent='Arquivo inválido.'}
 });
 
@@ -1600,6 +1644,85 @@ $('#bOrcForm').addEventListener('click',()=>{const p=readImp();if(!p.nome)return
 
 /* ---------- toast ---------- */
 let tT=null;
+/* ---------- pedidos (encomendas com prazo) ---------- */
+// order: {id,cli,cont,canal,prazo,desc,qtd,impId,val,sinal,sit,obs,vendaId,criado}
+const PSIT={orc:'Orçamento enviado',conf:'Confirmado',imp:'Imprimindo',pronto:'Pronto',entregue:'Entregue',cancel:'Cancelado'};
+const PNEXT={orc:'conf',conf:'imp',imp:'pronto',pronto:'entregue'};
+const PNEXT_L={orc:'Confirmar',conf:'Começar',imp:'Ficou pronto',pronto:'Entregue'};
+const pedOpen=e=>e.sit!=='entregue'&&e.sit!=='cancel';
+let editPed=null;
+const pedById=id=>byId('ped',id);
+function daysTo(d){if(!d)return null;return Math.round((Date.parse(d+'T12:00')-Date.parse(today()+'T12:00'))/864e5)}
+function pedDue(e){
+  if(!pedOpen(e)||!e.prazo)return '';
+  const n=daysTo(e.prazo);
+  if(n<0)return `<span class="pst late">Atrasado ${-n} dia${n<-1?'s':''}</span>`;
+  if(n===0)return '<span class="pst soon">Entrega hoje</span>';
+  if(n<=2)return `<span class="pst soon">Faltam ${n} dia${n>1?'s':''}</span>`;
+  return '';
+}
+function pedImpOptions(sel){
+  const L=[...S.imp].filter(p=>p.sit!=='falha').sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  return `<option value="">Nenhuma</option>`+L.map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.nome)} · ${fdate(p.data)}</option>`).join('');
+}
+function readPed(){
+  return{...(editPed||{}),id:editPed?.id||uid(),cli:$('#eCli').value.trim(),cont:$('#eCont').value.trim(),canal:$('#eCanal').value.trim(),prazo:$('#ePrazo').value,
+    desc:$('#eDesc').value.trim(),qtd:Math.max(1,num($('#eQtd').value)||1),impId:$('#eImp').value,val:num($('#eVal').value),sinal:num($('#eSinal').value),
+    sit:$('#eSit').value,obs:$('#eObs').value.trim(),criado:editPed?.criado||Date.now()};
+}
+function resetPed(e){
+  editPed=e||null;e=e||{qtd:1,sinal:0,sit:'orc'};
+  $('#eCli').value=e.cli||'';$('#eCont').value=e.cont||'';$('#eCanal').value=e.canal||'';$('#ePrazo').value=e.prazo||'';$('#eDesc').value=e.desc||'';
+  $('#eQtd').value=e.qtd||1;$('#eImp').innerHTML=pedImpOptions(e.impId||'');$('#eVal').value=e.val||'';$('#eSinal').value=e.sinal||0;$('#eSit').value=e.sit||'orc';$('#eObs').value=e.obs||'';
+  $('#pedTitle').textContent=editPed?'Editar pedido':'Novo pedido';$('#bSavePed').textContent=editPed?'Salvar alterações':'Salvar pedido';
+  $('#bDelPed').hidden=!editPed;$('#bDelPed').dataset.sure='';$('#bDelPed').textContent='Excluir';$('#bPedVenda').hidden=!editPed||!!editPed.vendaId;$('#pedErr').textContent='';
+}
+function pedRec(e){return Math.max(0,num(e.val)-num(e.sinal))}
+function renderPeds(){
+  const tb=$('#tPed tbody');if(!tb)return;
+  if(document.activeElement!==$('#eImp')){const v=$('#eImp').value;$('#eImp').innerHTML=pedImpOptions(v)}
+  const O=S.ped.filter(pedOpen),late=O.filter(e=>e.prazo&&daysTo(e.prazo)<0),wk=O.filter(e=>e.prazo&&daysTo(e.prazo)>=0&&daysTo(e.prazo)<=7);
+  const ym=today().slice(0,7),ent=S.ped.filter(e=>e.sit==='entregue'&&String(e.entregue||'').slice(0,7)===ym);
+  $('#pedSum').innerHTML=[['Em aberto',O.length],['Atrasados',late.length],['Para os próximos 7 dias',wk.length],['Valor em aberto',brl(O.reduce((s,e)=>s+num(e.val),0))],['A receber (sem o sinal)',brl(O.reduce((s,e)=>s+pedRec(e),0))],['Entregues este mês',ent.length]]
+    .map(r=>`<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('');
+  const nav=$('a[href="#pedidos"]');if(nav)nav.textContent=late.length?`Pedidos (${late.length} atrasado${late.length>1?'s':''})`:'Pedidos';
+  const q=$('#qPed').value.trim().toLowerCase(),f=$('#qPedSit').value;
+  const L=S.ped.filter(e=>(f==='all'||(f==='open'?pedOpen(e):e.sit===f))&&(!q||[e.cli,e.desc,e.canal,e.cont,e.obs].join(' ').toLowerCase().includes(q)))
+    .sort((a,b)=>(pedOpen(b)-pedOpen(a))||String(a.prazo||'9999').localeCompare(String(b.prazo||'9999'))||(b.criado||0)-(a.criado||0));
+  tb.innerHTML=L.length?L.map(e=>`<tr><td>${e.prazo?fdate(e.prazo):'<span class="meta">sem prazo</span>'} ${pedDue(e)}</td><td><b>${esc(e.cli)}</b>${e.cont?`<div class="meta">${esc(e.cont)}</div>`:''}</td><td>${esc(e.desc)}${e.qtd>1?` <span class="meta">× ${e.qtd}</span>`:''}${e.canal?`<div class="meta">${esc(e.canal)}</div>`:''}</td><td class="n">${brl(num(e.val))}</td><td class="n">${pedOpen(e)?brl(pedRec(e)):'<span class="meta">—</span>'}</td><td><span class="pst${pedOpen(e)?'':' done'}">${esc(PSIT[e.sit]||e.sit)}</span>${e.vendaId?' <span class="meta">venda registrada</span>':''}</td><td><div class="row" style="justify-content:flex-end;flex-wrap:nowrap">${PNEXT[e.sit]?`<button type="button" class="sm" data-padv="${esc(e.id)}">${PNEXT_L[e.sit]}</button>`:''}<button type="button" class="ghost sm" data-pedit="${esc(e.id)}">Editar</button></div></td></tr>`).join('')
+    :`<tr><td colspan="7" class="meta">${S.ped.length?'Nenhum pedido com esse filtro.':'Nenhum pedido ainda. Use o formulário acima para anotar a primeira encomenda.'}</td></tr>`;
+}
+async function savePedObj(o){await store.put('ped',JSON.parse(JSON.stringify(o)))}
+$('#bPedReset').addEventListener('click',()=>resetPed());
+$('#fPed').addEventListener('submit',async ev=>{
+  ev.preventDefault();const o=readPed();
+  if(!o.cli)return $('#pedErr').textContent='Escreva o nome do cliente.';
+  if(!o.desc)return $('#pedErr').textContent='Descreva o pedido.';
+  if(o.sit==='entregue'&&!o.entregue)o.entregue=today();
+  try{await savePedObj(o);toast(editPed?'Pedido atualizado':'Pedido salvo');resetPed()}catch(err){$('#pedErr').textContent='Não foi possível salvar.'}
+});
+$('#bDelPed').addEventListener('click',async e=>{
+  const b=e.currentTarget;if(!editPed)return;
+  if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar exclusão';return}
+  const o=editPed;try{await store.del('ped',o.id);resetPed();toast('Pedido excluído',()=>savePedObj(o))}catch(err){$('#pedErr').textContent='Não foi possível excluir.'}
+});
+function pedToVenda(o){
+  location.hash='vendas';resetVen(null,o.impId&&impById(o.impId)?o.impId:'');
+  if(!$('#vImp').value)$('#vProd').value=o.desc;
+  $('#vQtd').value=o.qtd;if(num(o.val)>0)$('#vUnit').value=(Math.round(num(o.val)/o.qtd*100)/100).toFixed(2);
+  $('#vCli').value=o.cli;$('#vCanal').value=o.canal||'';$('#vObs').value='Pedido: '+o.desc;$('#vTax').value=platFee()*o.qtd;
+  $('#fVen').dataset.ped=o.id;renderVenCalc();setTimeout(()=>$('#fVen').scrollIntoView({behavior:'smooth'}),50);
+  toast('Venda preenchida com o pedido. Confira e salve.');
+}
+$('#bPedVenda').addEventListener('click',()=>{if(editPed)pedToVenda(readPed())});
+$('#tPed').addEventListener('click',async ev=>{
+  const ed=ev.target.closest('[data-pedit]'),ad=ev.target.closest('[data-padv]');
+  if(ed){resetPed(pedById(ed.dataset.pedit));$('#fPed').scrollIntoView({behavior:'smooth'})}
+  if(ad){const o=pedById(ad.dataset.padv);if(!o||!PNEXT[o.sit])return;const n={...o,sit:PNEXT[o.sit]};if(n.sit==='entregue')n.entregue=today();
+    try{await savePedObj(n);toast(`${o.cli}: ${PSIT[n.sit]}`,()=>savePedObj(o));if((n.sit==='pronto'||n.sit==='entregue')&&!n.vendaId)setTimeout(()=>toast(`${o.cli}: ${PSIT[n.sit]}. Abra o pedido para registrar a venda.`),1500)}catch(err){toast('Não foi possível mudar a situação')}}
+});
+$('#qPed').addEventListener('input',renderPeds);$('#qPedSit').addEventListener('change',renderPeds);
+
 /* ---------- ideias (catálogo do que imprimir depois) ---------- */
 // idea: {id,nome,plat,cat,link,pri,fotos:[ids],min,g,mat,cores,ams,prt,obs,criado}
 const PRI={logo:'Logo',talvez:'Talvez',dia:'Um dia'},PRI_ORD={logo:0,talvez:1,dia:2};
@@ -1714,10 +1837,10 @@ addEventListener('hashchange',()=>{if(location.hash==='#ideias')renderIdePrice()
 function toast(t,undo){$('#toastT').textContent=t;const u=$('#toastU');u.hidden=!undo;u.onclick=async()=>{u.hidden=true;$('#toast').classList.remove('on');await undo()};$('#toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('on'),6000)}
 
 /* ---------- views ---------- */
-const VIEWS=['estoque','impressoes','pecas','ideias','vendas','impressoras','custos','acesso'];
+const VIEWS=['estoque','pedidos','impressoes','pecas','ideias','vendas','impressoras','custos','acesso'];
 function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'estoque';for(const k of VIEWS)$('#v-'+k).hidden=k!==v;$$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v))}
 addEventListener('hashchange',()=>{$$('.ov').forEach(closeOv);route()});
-function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc();renderIdeas()}
+function renderAll(){renderKpis();renderShopBtn();renderSpools();renderAces();renderPrts();renderImps();renderPlas();refreshFormOptions();renderPrice();renderGal();renderVen();renderVenCalc();renderIdeas();renderPeds()}
 
 /* ---------- Firebase mode (outside Claude) ---------- */
 async function startFirebase(){
@@ -1759,7 +1882,7 @@ function fbStore(F,db){
     listen(){
       const t=setTimeout(()=>setMode('Os dados ainda não carregaram. Verifique a conexão.'),10000);
       for(const k of KINDS)F.onSnapshot(F.collection(db,k),s=>{S[k]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache){clearTimeout(t);setMode('Salvo na nuvem')}renderAll()},e=>{clearTimeout(t);setMode('Sem permissão para ler os dados ('+e.code+').')});
-      F.onSnapshot(F.doc(db,'cfg','main'),s=>{if(s.exists()){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
+      F.onSnapshot(F.doc(db,'cfg','main'),s=>{cfgReady=true;if(s.exists()){S.cfg={...DEF,...s.data()};fillCfg()}renderAll()},()=>{});
     }
   };
 }
@@ -1795,7 +1918,7 @@ function accListen(F,db,mine){
 
 /* ---------- boot ---------- */
 store=local;
-route();fillCfg();resetImp();resetVen();openPrt(null,false);resetIde();renderAll();
+route();fillCfg();resetImp();resetVen();openPrt(null,false);resetIde();resetPed();renderAll();
 (async()=>{
   const cl=window.claude;
   if(!cl?.use){
