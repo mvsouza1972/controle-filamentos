@@ -351,7 +351,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div><h3>Filamento usado por material</h3><div class="meta">Gramas nas peças do período, falhas incluídas</div><div class="bars" id="rMat"></div></div>
       <div><h3>Cores mais usadas</h3><div class="meta">Gramas por cor no período</div><div class="bars" id="rCor"></div></div>
     </div>
-    <div class="row"><h3>Vendas</h3><span class="sp"></span><label style="flex:0 1 240px">Buscar<input id="qVen" type="search" placeholder="Peça, cliente, canal"></label></div>
+    <div class="row"><h3>Vendas</h3><span class="sp"></span><button type="button" id="bShopee">Importar da Shopee</button><label style="flex:0 1 240px">Buscar<input id="qVen" type="search" placeholder="Peça, cliente, canal"></label></div>
     <div class="scroll" style="margin-top:12px"><table class="stack" id="tVen"><thead><tr><th>Data</th><th>Peça</th><th>Cliente</th><th class="n">Qtd</th><th class="n">Receita</th><th class="n">Lucro</th><th>Situação</th><th></th></tr></thead><tbody></tbody></table></div>
   </div>
 </div></section>
@@ -689,6 +689,22 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <div class="row" style="margin-top:14px"><button type="button" class="pri" id="bShopCopy">Copiar lista</button><button type="button" id="bShopCsv">Baixar planilha (.csv)</button></div>
     <p class="note" id="shopMsg" aria-live="polite"></p>
     <textarea id="shopTxt" readonly rows="8" hidden aria-label="Lista para copiar"></textarea>
+  </div>
+</div>
+
+<!-- SHOPEE IMPORT -->
+<div class="ov" id="ovShp" role="dialog" aria-modal="true" aria-labelledby="shpTitle">
+  <div class="dlg" style="max-width:1000px">
+    <div class="row"><h2 id="shpTitle">Importar vendas da Shopee</h2><span class="sp"></span><button type="button" class="ghost" data-close>Fechar</button></div>
+    <p class="note">Na Central do Vendedor, em Meus Pedidos, use Exportar e escolha aqui a planilha baixada (.xlsx ou .csv). Nada é enviado para a Shopee: o app só lê o arquivo. Pedidos que já foram importados são pulados.</p>
+    <div class="row"><label class="btn" for="shpFile">Escolher planilha</label><input type="file" id="shpFile" accept=".xlsx,.xls,.csv" hidden><span class="note" id="shpMsg"></span></div>
+    <div id="shpMap" hidden>
+      <fieldset><legend>Colunas da planilha</legend><p class="note" style="margin-top:0">Já escolhi as colunas pelos nomes. Confira e troque se alguma estiver errada.</p><div class="g3" id="shpCols"></div>
+        <div class="chk" style="margin-top:10px"><input type="checkbox" id="shpSkipCan" checked><label for="shpSkipCan" style="display:inline">Pular pedidos cancelados ou devolvidos</label></div></fieldset>
+      <h3 style="margin-top:16px" id="shpCount"></h3>
+      <div class="scroll"><table class="stack" id="tShp"><thead><tr><th>Data</th><th>Pedido</th><th>Peça</th><th>Cliente</th><th class="n">Qtd</th><th class="n">Preço/peça</th><th class="n">Taxas</th><th>Situação</th></tr></thead><tbody></tbody></table></div>
+      <div class="row" style="margin-top:14px"><button type="button" class="pri" id="bShpGo">Importar</button><span class="note" id="shpGoMsg"></span></div>
+    </div>
   </div>
 </div>
 
@@ -1899,6 +1915,58 @@ const toastEl={set textContent(t){toast(t)}};
 $('#bQrFil').addEventListener('click',()=>{if(editFil)qrLabels([editFil],toastEl)});
 $('#bQrAll').addEventListener('click',()=>{const L=[...S.fil].filter(f=>restOf(f)>0).sort((a,b)=>String(a.code).localeCompare(String(b.code)));
   if(!L.length)return toast('Cadastre um rolo primeiro. Depois cada rolo ganha uma etiqueta.');qrLabels(L,toastEl)});
+
+/* ---------- importar vendas da Shopee (só lê a planilha que o Marcus escolhe) ---------- */
+const SHP=[['id','Número do pedido',/^(id|n[uú]mero) do pedido/i,1],['data','Data',/data de cria[cç][aã]o|data do pedido|^data/i,1],['prod','Produto',/nome do produto|^produto/i,1],['var','Variação',/nome da varia|varia[cç][aã]o/i,0],
+  ['qtd','Quantidade',/^quantidade$|quantidade/i,1],['unit','Preço por peça',/pre[cç]o acordado|pre[cç]o de venda|pre[cç]o original|^pre[cç]o/i,1],['sub','Subtotal (se não houver preço)',/subtotal do produto|subtotal/i,0],
+  ['fee1','Taxa 1',/taxa de comiss/i,0],['fee2','Taxa 2',/taxa de servi/i,0],['fee3','Taxa 3',/taxa de transa/i,0],['cli','Cliente',/nome de usu[aá]rio|comprador|nome do destinat/i,0],['st','Situação',/status do pedido|^status|situa[cç][aã]o/i,0]];
+let XL=null,shp=null;
+async function xlLib(){if(XL)return XL;XL=await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/xlsx.mjs');return XL}
+function money(v){if(typeof v==='number')return v;let t=String(v??'').replace(/[^\d,.\-]/g,'');if(!t)return 0;if(t.includes(',')&&t.includes('.'))t=t.lastIndexOf(',')>t.lastIndexOf('.')?t.replace(/\./g,'').replace(',','.'):t.replace(/,/g,'');else if(t.includes(','))t=t.replace(',','.');return parseFloat(t)||0}
+function xlDate(v){if(typeof v==='number'&&v>20000){const d=new Date(Math.round((v-25569)*864e5));return d.toISOString().slice(0,10)}
+  const t=String(v??'').trim();let m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;return ''}
+const shpKey=(id,i)=>'shopee:'+id+':'+i;
+function shpRows(){
+  if(!shp)return[];const M={};for(const[k]of SHP){const v=$('#shpC_'+k)?.value;M[k]=v===''||v==null?-1:+v}
+  const col=(r,k)=>M[k]>=0?r[M[k]]:'';const seen={},done=new Set(S.ven.map(v=>v.ext).filter(Boolean)),skipCan=$('#shpSkipCan').checked,out=[];
+  for(const r of shp.rows){const id=String(col(r,'id')??'').trim();const prod=String(col(r,'prod')??'').trim();if(!id&&!prod)continue;
+    const st=String(col(r,'st')??'').trim(),can=/cancel|devolv|reembols|n[aã]o pago/i.test(st);
+    const n=seen[id]=(seen[id]||0)+1,qtd=Math.max(1,Math.round(money(col(r,'qtd')))||1);
+    let unit=money(col(r,'unit'));if(!unit&&M.sub>=0)unit=money(col(r,'sub'))/qtd;
+    const fee=n===1?Math.abs(money(col(r,'fee1')))+Math.abs(money(col(r,'fee2')))+Math.abs(money(col(r,'fee3'))):0;
+    const vr=String(col(r,'var')??'').trim(),key=shpKey(id,n);
+    out.push({key,id,data:xlDate(col(r,'data'))||today(),prod:prod+(vr?' · '+vr:''),base:prod,qtd,unit,fee,cli:String(col(r,'cli')??'').trim(),st,can,dup:done.has(key),skip:done.has(key)||(skipCan&&can)});
+  }return out;
+}
+function renderShp(){
+  const R=shpRows(),go=R.filter(r=>!r.skip);
+  $('#shpCount').textContent=`${go.length} venda${go.length===1?'':'s'} para importar`+(R.length-go.length?` · ${R.length-go.length} pulada${R.length-go.length===1?'':'s'}`:'');
+  $('#tShp tbody').innerHTML=R.slice(0,60).map(r=>`<tr${r.skip?' style="opacity:.45"':''}><td>${fdate(r.data)}</td><td>${esc(r.id)}</td><td>${esc(r.prod)}</td><td>${esc(r.cli)}</td><td class="n">${r.qtd}</td><td class="n">${brl(r.unit)}</td><td class="n">${brl(r.fee)}</td><td>${r.dup?'Já importado':r.skip?'Pulado: '+esc(r.st):esc(r.st||'')}</td></tr>`).join('')+(R.length>60?`<tr><td colspan="8" class="meta">E mais ${R.length-60} linhas.</td></tr>`:'');
+  $('#bShpGo').disabled=!go.length;$('#bShpGo').textContent=go.length?`Importar ${go.length} venda${go.length===1?'':'s'}`:'Nada para importar';
+}
+$('#bShopee').addEventListener('click',()=>{shp=null;$('#shpMap').hidden=true;$('#shpMsg').textContent='';$('#shpGoMsg').textContent='';$('#ovShp').classList.add('on')});
+$('#shpFile').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;$('#shpMsg').textContent='Lendo a planilha…';$('#shpMap').hidden=true;
+  let X;try{X=await xlLib()}catch(err){$('#shpMsg').textContent='Não consegui carregar o leitor de planilhas. Confira a internet e tente de novo.';return}
+  try{const wb=X.read(await f.arrayBuffer(),{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],A=X.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+    let h=A.findIndex((r,i)=>i<15&&r.some(c=>/pedido/i.test(String(c))));if(h<0)h=0;
+    const head=A[h].map(c=>String(c).trim()),rows=A.slice(h+1).filter(r=>r.some(c=>String(c).trim()!==''));
+    if(!rows.length){$('#shpMsg').textContent='A planilha está vazia.';return}
+    shp={head,rows};
+    $('#shpCols').innerHTML=SHP.map(([k,lab,re,req])=>{const g=head.findIndex(c=>re.test(c));return `<label>${lab}${req?'':' (opcional)'}<select id="shpC_${k}"><option value="">—</option>${head.map((c,i)=>`<option value="${i}"${i===g?' selected':''}>${esc(c||'Coluna '+(i+1))}</option>`).join('')}</select></label>`}).join('');
+    $('#shpMsg').textContent=`${f.name}: ${rows.length} linhas.`;$('#shpMap').hidden=false;renderShp();
+  }catch(err){$('#shpMsg').textContent='Não consegui ler esse arquivo. Use a planilha exportada da Shopee (.xlsx ou .csv).'}
+});
+$('#shpCols').addEventListener('change',renderShp);$('#shpSkipCan').addEventListener('change',renderShp);
+$('#bShpGo').addEventListener('click',async()=>{
+  const go=shpRows().filter(r=>!r.skip);if(!go.length)return;$('#bShpGo').disabled=true;let n=0;
+  const byName={};for(const p of S.imp)if(p.sit!=='falha')byName[ckey(p.nome)]=byName[ckey(p.nome)]||p;
+  for(const r of go){const p=byName[ckey(r.prod)]||byName[ckey(r.base)],c=p?C(p):null;
+    const v={id:uid(),ext:r.key,data:r.data,impId:p?p.id:'',prod:p?p.nome:r.prod,qtd:r.qtd,unit:Math.round(r.unit*100)/100,custoUnit:c?Math.round(c.unitCusto*100)/100:0,taxR:Math.round(r.fee*100)/100,impo:impoPct(),frete:0,canal:'Shopee',cli:r.cli,pago:!/a pagar|n[aã]o pago|aguardando pag/i.test(r.st),obs:'Importado da Shopee, pedido '+r.id,criado:Date.now()+n};
+    try{await store.put('ven',v);n++;$('#shpGoMsg').textContent=`Importando… ${n} de ${go.length}`}catch(err){$('#shpGoMsg').textContent=`Parei em ${n} de ${go.length}: não foi possível salvar.`;break}}
+  if(n===go.length){$('#shpGoMsg').textContent='';closeOv($('#ovShp'));toast(`${n} venda${n===1?'':'s'} da Shopee importada${n===1?'':'s'}. Confira o custo das peças sem registro.`)}
+  renderShp();
+});
 
 /* ---------- ideias (catálogo do que imprimir depois) ---------- */
 // idea: {id,nome,plat,cat,link,pri,fotos:[ids],min,g,mat,cores,ams,prt,obs,criado}
