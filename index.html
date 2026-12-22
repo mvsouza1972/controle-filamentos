@@ -471,16 +471,23 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
           <div class="row"><label class="btn sm" for="dFile">Escolher fotos</label><input type="file" id="dFile" accept="image/*" multiple hidden><span class="note" id="dMsg">Ou cole um print com Ctrl+V nesta aba. Foto da peça, fatiamento, o que quiser.</span></div>
         </div>
       </fieldset>
-      <fieldset><legend>Impressão</legend><div class="g3">
+      <fieldset><legend>Placa 1</legend><div class="g3">
+        <label class="full">Nome da placa<input id="dPlNome" placeholder="Ex.: Árvores"></label>
         <label>Horas<input id="dH" type="number" min="0" step="1" value="0"></label>
         <label>Minutos<input id="dM" type="number" min="0" max="59" step="1" value="0"></label>
         <label>Filamento (g)<input id="dG" type="number" min="0" step="0.01" value="0"></label>
         <label>Material<input id="dMat" list="ideMats" placeholder="PLA"></label>
         <label>Cores<input id="dCores" type="number" min="1" step="1" value="1"></label>
         <label>Impressora indicada<select id="dPrt"></select></label>
+        <label>Peças nesta placa<input id="dPc" type="number" min="1" step="1" value="1"></label>
       </div>
       <div class="chk" style="margin-top:10px"><input type="checkbox" id="dAms"><label for="dAms" style="display:inline">Precisa de AMS (multicolor)</label></div>
       <label style="margin-top:12px">Observações<textarea id="dObs"></textarea></label></fieldset>
+      <fieldset><legend>Outras placas do mesmo item</legend>
+        <p class="note">Ex.: a placa das estrelas da árvore. O preço passa a ser por unidade: soma o custo de cada placa dividido pelas peças dela.</p>
+        <div id="dXP" style="display:grid;gap:14px"></div>
+        <div class="row" style="margin-top:10px"><button type="button" class="sm" id="bAddXP">+ Adicionar placa</button></div>
+      </fieldset>
       <p class="err" id="ideErr"></p>
       <div class="row"><button class="pri" type="submit" id="bSaveIde">Salvar ideia</button><button type="button" id="bIdePeca" hidden>Virar peça</button><span class="sp"></span><button type="button" class="dan" id="bDelIde" hidden>Excluir</button></div>
     </form>
@@ -1970,10 +1977,11 @@ $('#bShpGo').addEventListener('click',async()=>{
 });
 
 /* ---------- ideias (catálogo do que imprimir depois) ---------- */
-// idea: {id,nome,plat,cat,link,pri,fotos:[ids],min,g,mat,cores,ams,prt,obs,criado}
+// idea: {id,nome,plat,cat,link,pri,fotos:[ids],min,g,mat,cores,ams,prt,obs,criado,plNome,pc,placas:[{id,nome,prt,min,g,pc,fotos}]}
+// top-level min/g/prt/fotos/pc = placa 1; placas = extra plates of the same item (cost is per finished unit)
 const PRI={logo:'Logo',talvez:'Talvez',dia:'Um dia'},PRI_ORD={logo:0,talvez:1,dia:2};
 const IDE_MAX=5,FIL_KG_DEF=100;
-let editIde=null,ideFotos=[],ideBusy=0;
+let editIde=null,ideFotos=[],ideBusy=0,ideXP=[];
 const ideById=id=>byId('ide',id);
 function safeLink(v){v=String(v||'').trim();if(!v)return'';if(!/^[a-z][\w+.-]*:/i.test(v))v='https://'+v;return /^https?:\/\/[^\s<>"']+$/i.test(v)?v:''}
 function filKgFor(mat){
@@ -1982,10 +1990,11 @@ function filKgFor(mat){
   if(!L.length)return{kg:FIL_KG_DEF,est:true};
   const p=L.reduce((s,f)=>s+num(f.preco),0),w=L.reduce((s,f)=>s+num(f.peso),0);return{kg:p/w*1000,est:false};
 }
+function idePlates(d){return[{prt:d.prt||'',min:num(d.min),g:num(d.g),pc:Math.max(1,num(d.pc)||1)},...(d.placas||[]).map(x=>({prt:x.prt||'',min:num(x.min),g:num(x.g),pc:Math.max(1,num(x.pc)||1)}))]}
 function ideCalc(d){
-  const fk=filKgFor(d.mat),fil=num(d.g)*fk.kg/1000;
-  const c=calc({qtd:1,sit:'ok',prep:S.cfg.prep??10,partes:[{nome:'',prt:d.prt||'',min:num(d.min),itens:[]}],aces:[],extra:fil,marg:'',real:''});
-  return{...c,filEst:fil,fk};
+  const fk=filKgFor(d.mat),P=idePlates(d),gU=P.reduce((s,x)=>s+x.g/x.pc,0),fil=gU*fk.kg/1000;
+  const c=calc({qtd:1,sit:'ok',prep:S.cfg.prep??10,partes:P.map(x=>({nome:'',prt:x.prt,min:x.min/x.pc,itens:[]})),aces:[],extra:fil,marg:'',real:''});
+  return{...c,filEst:fil,fk,gU,unit:P.length>1||P[0].pc>1,nPl:P.length,minTot:P.reduce((s,x)=>s+x.min,0)};
 }
 function ideOptions(sel){
   const L=[...S.prt].filter(r=>r.ativa!==false||r.id===sel).sort((a,b)=>String(a.nome).localeCompare(String(b.nome)));
@@ -1994,13 +2003,16 @@ function ideOptions(sel){
 function readIde(){
   return{...(editIde||{}),id:editIde?.id||uid(),nome:$('#dNome').value.trim(),plat:$('#dPlat').value,cat:$('#dCat').value.trim(),link:safeLink($('#dLink').value),pri:$('#dPri').value,
     fotos:ideFotos.slice(0,IDE_MAX),min:num($('#dH').value)*60+num($('#dM').value),g:num($('#dG').value),mat:$('#dMat').value.trim(),cores:Math.max(1,num($('#dCores').value)||1),
-    ams:$('#dAms').checked,prt:$('#dPrt').value,obs:$('#dObs').value.trim(),criado:editIde?.criado||Date.now()};
+    ams:$('#dAms').checked,prt:$('#dPrt').value,obs:$('#dObs').value.trim(),criado:editIde?.criado||Date.now(),
+    plNome:$('#dPlNome').value.trim(),pc:Math.max(1,num($('#dPc').value)||1),placas:ideXP.map(x=>({id:x.id,nome:x.nome,prt:x.prt,min:x.min,g:x.g,pc:x.pc,fotos:[...x.fotos]}))};
 }
 function resetIde(d){
   editIde=d||null;d=d||{pri:'talvez',cores:1,fotos:[]};
   $('#dNome').value=d.nome||'';$('#dPlat').value=d.plat||'';$('#dCat').value=d.cat||'';$('#dLink').value=d.link||'';$('#dPri').value=d.pri||'talvez';
   $('#dH').value=Math.floor(num(d.min)/60);$('#dM').value=Math.round(num(d.min)%60);$('#dG').value=num(d.g);$('#dMat').value=d.mat||'';$('#dCores').value=d.cores||1;
   $('#dAms').checked=!!d.ams;$('#dPrt').innerHTML=ideOptions(d.prt||'');$('#dObs').value=d.obs||'';
+  $('#dPlNome').value=d.plNome||'';$('#dPc').value=Math.max(1,num(d.pc)||1);
+  ideXP=(d.placas||[]).map(x=>({id:x.id||uid(),nome:x.nome||'',prt:x.prt||'',min:num(x.min),g:num(x.g),pc:Math.max(1,num(x.pc)||1),fotos:[...(x.fotos||[])]}));renderXP();
   ideFotos=[...(d.fotos||[])];renderShots();
   $('#ideTitle').textContent=editIde?'Editar ideia':'Nova ideia';$('#bSaveIde').textContent=editIde?'Salvar alterações':'Salvar ideia';
   $('#bDelIde').hidden=!editIde;$('#bDelIde').dataset.sure='';$('#bDelIde').textContent='Excluir';$('#bIdePeca').hidden=!editIde;$('#ideErr').textContent='';
@@ -2022,12 +2034,34 @@ async function addIdeFotos(files){
   for(const f of take){const id=await upload(await compressPhoto(f),PHOTO_SMALL);ideBusy--;if(id)ideFotos.push(id);else fail++;renderShots()}
   $('#dMsg').textContent=fail?'Não foi possível guardar '+fail+' foto(s).':files.length>take.length?'Guardei '+take.length+'. O limite é 5 fotos por ideia.':'Foto guardada. Clique em Salvar para manter na ideia.';
 }
+function renderXP(){
+  const box=$('#dXP');if(!box)return;
+  box.innerHTML=ideXP.map((x,i)=>`<div class="panel xp" data-xp="${i}" style="padding:12px">
+    <div class="row"><b>Placa ${i+2}</b><span class="sp"></span><button type="button" class="ghost sm" data-xpdel="${i}">Remover placa</button></div>
+    <div class="g3" style="margin-top:8px"><label class="full">Nome da placa<input data-k="nome" value="${esc(x.nome)}" placeholder="Ex.: Estrelas"></label>
+    <label>Horas<input data-k="h" type="number" min="0" step="1" value="${Math.floor(x.min/60)}"></label><label>Minutos<input data-k="m" type="number" min="0" max="59" step="1" value="${Math.round(x.min%60)}"></label>
+    <label>Filamento (g)<input data-k="g" type="number" min="0" step="0.01" value="${x.g}"></label><label>Impressora<select data-k="prt">${ideOptions(x.prt)}</select></label>
+    <label>Peças nesta placa<input data-k="pc" type="number" min="1" step="1" value="${x.pc}"></label></div>
+    <div class="shots" style="margin-top:10px">${x.fotos.map((id,j)=>{const u=blob(id);return `<div class="shot">${u?`<img src="${esc(u)}" alt="Foto ${j+1} da placa ${i+2}">`:''}<button type="button" class="ghost" data-xpshot="${i}:${j}" aria-label="Remover foto ${j+1} da placa ${i+2}">✕</button></div>`}).join('')}</div>
+    <div class="row" style="margin-top:8px"><label class="btn sm">Escolher fotos<input type="file" accept="image/*" multiple hidden data-xpfile="${i}"></label><span class="note" data-xpmsg="${i}">${x.busy?'Enviando '+x.busy+' foto(s)…':''}</span></div></div>`).join('');
+}
+function syncXP(el){const b=el.closest('[data-xp]');if(!b)return;const x=ideXP[num(b.dataset.xp)];if(!x)return;const v=k=>b.querySelector(`[data-k="${k}"]`).value;
+  x.nome=v('nome').trim();x.prt=v('prt');x.min=num(v('h'))*60+num(v('m'));x.g=num(v('g'));x.pc=Math.max(1,num(v('pc'))||1)}
+async function addXPFotos(i,files){
+  const x=ideXP[i];files=[...files].filter(f=>f&&/^image\//.test(f.type));if(!x||!files.length)return;
+  const msg=()=>document.querySelector(`[data-xpmsg="${i}"]`);
+  if(!assets){if(msg())msg().textContent='Fotos só são guardadas com o app conectado.';return}
+  const room=IDE_MAX-x.fotos.length-(x.busy||0);if(room<=0){if(msg())msg().textContent='Já tem 5 fotos nesta placa.';return}
+  const take=files.slice(0,room);x.busy=(x.busy||0)+take.length;ideBusy+=take.length;renderXP();let fail=0;
+  for(const f of take){const id=await upload(await compressPhoto(f),PHOTO_SMALL);x.busy--;ideBusy--;if(id)x.fotos.push(id);else fail++;renderXP()}
+  if(msg())msg().textContent=fail?'Não foi possível guardar '+fail+' foto(s).':'Foto guardada. Clique em Salvar para manter na ideia.';
+}
 function renderIdePrice(){
   const d=readIde(),c=ideCalc(d);
-  const R=[['Filamento',c.filEst,gr(d.g)],['Energia',c.ene,hm(c.H*60)],['Máquinas e manutenção',c.maq],['Trabalho',c.mao,(S.cfg.prep??10)+' min'],['Outros custos',c.out],['Embalagem',c.emb],['Reserva para falhas',c.falha,pct(S.cfg.fal)]];
+  const R=[['Filamento',c.filEst,c.unit?(c.gU<10?c.gU.toLocaleString('pt-BR',{maximumFractionDigits:1})+' g':gr(c.gU)):gr(d.g)],['Energia',c.ene,hm(c.H*60)],['Máquinas e manutenção',c.maq],['Trabalho',c.mao,(S.cfg.prep??10)+' min'],['Outros custos',c.out],['Embalagem',c.emb],['Reserva para falhas',c.falha,pct(S.cfg.fal)]];
   $('#ideBrk').innerHTML=R.map(r=>`<div><span>${r[0]}${r[2]?` <span class="meta">${esc(r[2])}</span>`:''}</span><b>${brl(r[1])}</b></div>`).join('');
-  $('#idePrice').innerHTML=`<div class="row" style="justify-content:space-between;margin-top:12px"><span>Custo estimado</span><b>${brl(c.custo)}</b></div><div class="row" style="justify-content:space-between"><span>Preço sugerido</span><b style="font-size:24px">${brl(c.sug)}</b></div><div class="row" style="justify-content:space-between"><span class="meta">Lucro com esse preço</span><span class="meta">${brl(c.lucro)}</span></div>`;
-  $('#ideNote').textContent=(c.fk.est?`Filamento estimado a ${brl(FIL_KG_DEF)} o kg até você cadastrar rolos no Estoque.`:`Filamento a ${brl(c.fk.kg)} o kg, média dos seus rolos${d.mat?' de '+d.mat:''}.`)+' Usa os custos e a margem da aba Custos.';
+  $('#idePrice').innerHTML=`<div class="row" style="justify-content:space-between;margin-top:12px"><span>Custo estimado${c.unit?' por unidade':''}</span><b>${brl(c.custo)}</b></div><div class="row" style="justify-content:space-between"><span>Preço sugerido${c.unit?' por unidade':''}</span><b style="font-size:24px">${brl(c.sug)}</b></div><div class="row" style="justify-content:space-between"><span class="meta">Lucro com esse preço</span><span class="meta">${brl(c.lucro)}</span></div>`;
+  $('#ideNote').textContent=(c.fk.est?`Filamento estimado a ${brl(FIL_KG_DEF)} o kg até você cadastrar rolos no Estoque.`:`Filamento a ${brl(c.fk.kg)} o kg, média dos seus rolos${d.mat?' de '+d.mat:''}.`)+(c.unit?` Por unidade: ${c.nPl>1?'soma das '+c.nPl+' placas, cada uma':'a placa'} dividida pelas peças.`:'')+' Usa os custos e a margem da aba Custos.';
 }
 function renderIdeas(){
   const g=$('#ideGal');if(!g)return;
@@ -2035,19 +2069,26 @@ function renderIdeas(){
   if(!$('#v-ideias').hidden)renderIdePrice();
   if(!S.ide.length){g.innerHTML=`<div class="empty" style="grid-column:1/-1"><h3>Nenhuma ideia guardada</h3><p>Viu uma peça legal no MakerWorld, Printables ou outra plataforma? Cole o link e os prints no formulário acima.</p></div>`;return}
   const q=$('#qIde').value.trim().toLowerCase(),fp=$('#qIdePri').value;
-  const L=[...S.ide].filter(d=>(!fp||d.pri===fp)&&(!q||[d.nome,d.plat,d.cat,d.mat,d.obs].join(' ').toLowerCase().includes(q)))
+  const L=[...S.ide].filter(d=>(!fp||d.pri===fp)&&(!q||[d.nome,d.plat,d.cat,d.mat,d.obs,d.plNome,...(d.placas||[]).map(x=>x.nome)].join(' ').toLowerCase().includes(q)))
     .sort((a,b)=>(PRI_ORD[a.pri]??1)-(PRI_ORD[b.pri]??1)||(b.criado||0)-(a.criado||0));
   if(!L.length){g.innerHTML=`<div class="empty" style="grid-column:1/-1">Nenhuma ideia com esse filtro.</div>`;return}
   g.innerHTML=L.map(d=>{const c=ideCalc(d),u=blob((d.fotos||[])[0]),lk=safeLink(d.link),n=(d.fotos||[]).length;
     return `<article class="card idea" data-ide="${esc(d.id)}"><div class="thumb">${u?`<img src="${esc(u)}" alt="${esc(d.nome)}" loading="lazy">`:'<span class="meta">Sem foto</span>'}<span class="stk">${esc(PRI[d.pri]||'Talvez')}</span></div>
     <div class="cb"><b>${esc(d.nome||'Sem nome')}</b><div class="meta">${[d.plat,d.cat,d.mat,d.cores>1?d.cores+' cores':'',d.ams?'AMS':''].filter(Boolean).map(esc).join(' · ')}</div>
-    <div class="meta">${hm(d.min)} · ${gr(d.g)}${n>1?` · ${n} fotos`:''}${d.prt?' · '+esc(prtSpec(d.prt).nome):''}</div>
-    <div class="row"><span>Sugerido <b>${brl(c.sug)}</b></span>${lk?`<a href="${esc(lk)}" target="_blank" rel="noopener noreferrer">Abrir modelo</a>`:''}</div></div></article>`}).join('');
+    <div class="meta">${c.nPl>1?`${c.nPl} placas · ${hm(c.minTot)} de máquina`:`${hm(d.min)} · ${gr(d.g)}${n>1?` · ${n} fotos`:''}${d.prt?' · '+esc(prtSpec(d.prt).nome):''}${c.unit?` · ${Math.max(1,num(d.pc)||1)} por placa`:''}`}</div>
+    <div class="row"><span>Sugerido <b>${brl(c.sug)}</b>${c.unit?' por unidade':''}</span>${lk?`<a href="${esc(lk)}" target="_blank" rel="noopener noreferrer">Abrir modelo</a>`:''}</div></div></article>`}).join('');
 }
 $('#fIde').addEventListener('input',e=>{if(e.target.id==='dLink')ideLinkBtn();renderIdePrice()});
 $('#fIde').addEventListener('change',renderIdePrice);
 $('#dLink').addEventListener('blur',()=>{const v=$('#dLink').value.trim();if(v){const u=safeLink(v);if(u)$('#dLink').value=u}ideLinkBtn()});
 $('#bIdeReset').addEventListener('click',()=>resetIde());
+$('#bAddXP').addEventListener('click',()=>{ideXP.forEach((x,i)=>{const b=document.querySelector(`[data-xp="${i}"] [data-k]`);if(b)syncXP(b)});ideXP.push({id:uid(),nome:'',prt:'',min:0,g:0,pc:1,fotos:[]});renderXP();renderIdePrice();const b=document.querySelector(`[data-xp="${ideXP.length-1}"] [data-k="nome"]`);if(b)b.focus()});
+$('#dXP').addEventListener('input',e=>{if(e.target.matches('[data-k]'))syncXP(e.target)});
+$('#dXP').addEventListener('change',e=>{if(e.target.matches('[data-k]'))syncXP(e.target);const f=e.target.closest('[data-xpfile]');if(f){const fs=[...f.files];f.value='';addXPFotos(num(f.dataset.xpfile),fs)}});
+$('#dXP').addEventListener('click',e=>{
+  const d=e.target.closest('[data-xpdel]');if(d){ideXP.splice(num(d.dataset.xpdel),1);renderXP();renderIdePrice();$('#dMsg').textContent='Placa removida. Clique em Salvar para confirmar.';return}
+  const s=e.target.closest('[data-xpshot]');if(s){const[i,j]=s.dataset.xpshot.split(':').map(num);ideXP[i]?.fotos.splice(j,1);renderXP()}
+});
 $('#dFile').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';addIdeFotos(f)});
 $('#dShots').addEventListener('click',e=>{const b=e.target.closest('[data-shotdel]');if(!b)return;ideFotos.splice(num(b.dataset.shotdel),1);renderShots();$('#dMsg').textContent='Foto removida. Clique em Salvar para confirmar.'});
 document.addEventListener('paste',e=>{
@@ -2068,11 +2109,13 @@ $('#fIde').addEventListener('submit',async e=>{
 $('#bDelIde').addEventListener('click',async e=>{
   const b=e.currentTarget;if(!editIde)return;
   if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar exclusão';return}
-  const d=editIde;try{await store.del('ide',d.id);for(const id of d.fotos||[]){try{await assets?.del?.(id)}catch(err){}}toast('Ideia excluída');resetIde()}catch(err){$('#ideErr').textContent='Não foi possível excluir.'}
+  const d=editIde;try{await store.del('ide',d.id);for(const id of [...(d.fotos||[]),...(d.placas||[]).flatMap(x=>x.fotos||[])]){try{await assets?.del?.(id)}catch(err){}}toast('Ideia excluída');resetIde()}catch(err){$('#ideErr').textContent='Não foi possível excluir.'}
 });
 $('#bIdePeca').addEventListener('click',()=>{
   const d=readIde();location.hash='impressoes';resetImp();
-  $('#iNome').value=d.nome;$('#parts').innerHTML='';addPart({nome:'',prt:d.prt||'',min:d.min,itens:[{fid:'',g:d.g||''}],foto:''});
+  $('#iNome').value=d.nome;$('#parts').innerHTML='';
+  const PL=[{nome:d.plNome||'',prt:d.prt,min:d.min,g:d.g,pc:d.pc},...(d.placas||[])],one=PL.length===1&&Math.max(1,num(d.pc)||1)===1;
+  for(const x of PL){const k=Math.max(1,num(x.pc)||1);addPart({nome:one?'':(x.nome||''),prt:x.prt||'',min:one?x.min:Math.round(num(x.min)/k*10)/10,itens:[{fid:'',g:one?(x.g||''):Math.round(num(x.g)/k*100)/100}],foto:''})}
   $('#iObs').value=[d.plat&&('Plataforma: '+d.plat),d.link,d.obs].filter(Boolean).join('\n');renderPrice();
   setTimeout(()=>$('#fImp').scrollIntoView({behavior:'smooth'}),50);toast('Peça preenchida com a ideia. Escolha o rolo e salve.');
 });
@@ -2149,6 +2192,7 @@ function refreshPhotos(){
   $$('#parts .part').forEach(d=>{const im=d.querySelector('.pPv'),id=d.dataset.foto;if(im&&id&&!im.getAttribute('src'))showPv(im,id)});
   if($('#ovPla').classList.contains('on')&&plaFoto)showPv($('#lPv'),plaFoto);
   renderShots();
+  if(!$('#dXP')?.contains(document.activeElement))renderXP();
 }
 function accListen(F,db,mine){
   F.onSnapshot(F.collection(db,'acesso'),s=>{
