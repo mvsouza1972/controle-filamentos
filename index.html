@@ -882,9 +882,10 @@ function calc(p,cfg){
   const fee=platFee(cfg)*q,imp=impoPct(cfg);
   const div=1-(imp+marg)/100;
   const sug=div>0.05?(custo+fee)/div:(custo+fee)*(1+marg/100);
+  const div0=1-marg/100,sugSem=div0>0.05?(custo+fee)/div0:(custo+fee)*(1+marg/100);
   const preco=num(p.real)>0?num(p.real):sug;
   const taxas=fee+preco*imp/100,lucro=preco-custo-taxas;
-  return{fil,ene,maq,ace,mao,out,emb,ext,falha,custo,sug,preco,taxas,lucro,marg,q,H,maxMin,by:Object.values(by),unitCusto:custo/q,unitPreco:preco/q};
+  return{fil,ene,maq,ace,mao,out,emb,ext,falha,custo,sug,sugSem,imp,preco,taxas,lucro,marg,q,H,maxMin,by:Object.values(by),unitCusto:custo/q,unitPreco:preco/q};
 }
 const C=p=>calc(p);
 // platform fee: fixed R$ per piece sold, only when switched on; tax %: only when switched on
@@ -1149,8 +1150,9 @@ function renderPrice(){
     ?`<div class="meta">Custo da falha</div><div class="big">${brl(c.custo)}</div><div class="neg">Prejuízo de ${brl(c.custo)}</div>`
     :`<div class="row" style="justify-content:space-between"><span>Custo total</span><b>${brl(c.custo)}</b></div>
      ${c.q>1?`<div class="row" style="justify-content:space-between"><span>Custo por peça</span><b>${brl(c.unitCusto)}</b></div>`:''}
-     <div class="meta" style="margin-top:6px">Preço sugerido (margem ${pct(c.marg)})</div><div class="big">${brl(c.sug)}</div>
-     ${c.q>1?`<div class="meta">${brl(c.sug/c.q)} por peça · ${c.q} peças</div>`:''}
+     <div class="row" style="justify-content:space-between;margin-top:6px"><span>Preço sem imposto</span><b>${brl(c.sugSem)}</b></div>
+     <div class="meta" style="margin-top:6px">Preço com imposto (${pct(c.imp)} de imposto, margem ${pct(c.marg)})</div><div class="big">${brl(c.sug)}</div>
+     ${c.q>1?`<div class="meta">${brl(c.sugSem/c.q)} sem imposto · ${brl(c.sug/c.q)} com imposto, por peça · ${c.q} peças</div>`:''}
      ${num(p.real)>0?`<div class="row" style="justify-content:space-between"><span>Preço combinado</span><b>${brl(c.preco)}</b></div>`:''}
      <div class="row" style="justify-content:space-between"><span>Taxas e impostos</span><b>${brl(c.taxas)}</b></div>
      <div class="row" style="justify-content:space-between"><span>Lucro previsto</span><b class="${c.lucro>=0?'pos':'neg'}">${brl(c.lucro)} (${pct(c.preco?c.lucro/c.preco*100:0)})</b></div>`)
@@ -1215,7 +1217,7 @@ function renderImps(){
   const q=$('#qImp').value.trim().toLowerCase();
   const L=[...S.imp].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criado||0)-(a.criado||0)).filter(p=>!q||[p.nome,p.cli,...viewParts(p).flatMap(pt=>[pt.nome,pt.plaNome,prtSpec(pt.prt).nome,...(pt.itens||[]).map(i=>filById(i.fid)?.code)])].join(' ').toLowerCase().includes(q));
   $('#tImp tbody').innerHTML=L.length?L.map(p=>{const c=C(p);
-    return `<tr><td>${fdate(p.data)}</td><td><b>${esc(p.nome)}</b>${num(p.qtd)>1?` <span class="meta">×${esc(p.qtd)}</span>`:''}${p.cli?`<div class="meta">${esc(p.cli)}</div>`:''}${p.sit==='falha'?'<div class="neg">Falhou</div>':''}</td><td>${partsCell(p)}</td><td class="n">${hm(totMin(p))}</td><td class="n">${brl(c.custo)}</td><td class="n">${p.sit==='falha'?'—':brl(c.sug)}</td><td class="n">${p.sit==='falha'?'—':soldOf(p.id)+' de '+(num(p.qtd)||1)}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-edit="${esc(p.id)}">Editar</button><button type="button" class="ghost" data-del="${esc(p.id)}">Excluir</button></div></td></tr>`}).join('')
+    return `<tr><td>${fdate(p.data)}</td><td><b>${esc(p.nome)}</b>${num(p.qtd)>1?` <span class="meta">×${esc(p.qtd)}</span>`:''}${p.cli?`<div class="meta">${esc(p.cli)}</div>`:''}${p.sit==='falha'?'<div class="neg">Falhou</div>':''}</td><td>${partsCell(p)}</td><td class="n">${hm(totMin(p))}</td><td class="n">${brl(c.custo)}</td><td class="n">${p.sit==='falha'?'—':brl(c.sug)+`<div class="meta">${brl(c.sugSem)} sem imp.</div>`}</td><td class="n">${p.sit==='falha'?'—':soldOf(p.id)+' de '+(num(p.qtd)||1)}</td><td><div class="row" style="flex-wrap:nowrap"><button type="button" class="ghost" data-edit="${esc(p.id)}">Editar</button><button type="button" class="ghost" data-del="${esc(p.id)}">Excluir</button></div></td></tr>`}).join('')
     :`<tr><td colspan="8" class="meta">${S.imp.length?'Nenhuma peça com essa busca.':'Nenhuma peça registrada ainda. Use o formulário acima.'}</td></tr>`;
 }
 $('#qImp').addEventListener('input',renderImps);
@@ -2060,7 +2062,7 @@ function renderIdePrice(){
   const d=readIde(),c=ideCalc(d);
   const R=[['Filamento',c.filEst,c.unit?(c.gU<10?c.gU.toLocaleString('pt-BR',{maximumFractionDigits:1})+' g':gr(c.gU)):gr(d.g)],['Energia',c.ene,hm(c.H*60)],['Máquinas e manutenção',c.maq],['Trabalho',c.mao,(S.cfg.prep??10)+' min'],['Outros custos',c.out],['Embalagem',c.emb],['Reserva para falhas',c.falha,pct(S.cfg.fal)]];
   $('#ideBrk').innerHTML=R.map(r=>`<div><span>${r[0]}${r[2]?` <span class="meta">${esc(r[2])}</span>`:''}</span><b>${brl(r[1])}</b></div>`).join('');
-  $('#idePrice').innerHTML=`<div class="row" style="justify-content:space-between;margin-top:12px"><span>Custo estimado${c.unit?' por unidade':''}</span><b>${brl(c.custo)}</b></div><div class="row" style="justify-content:space-between"><span>Preço sugerido${c.unit?' por unidade':''}</span><b style="font-size:24px">${brl(c.sug)}</b></div><div class="row" style="justify-content:space-between"><span class="meta">Lucro com esse preço</span><span class="meta">${brl(c.lucro)}</span></div>`;
+  $('#idePrice').innerHTML=`<div class="row" style="justify-content:space-between;margin-top:12px"><span>Custo estimado${c.unit?' por unidade':''}</span><b>${brl(c.custo)}</b></div><div class="row" style="justify-content:space-between"><span>Preço sem imposto${c.unit?' por unidade':''}</span><b>${brl(c.sugSem)}</b></div><div class="row" style="justify-content:space-between"><span>Preço com imposto${c.unit?' por unidade':''} <span class="meta">${pct(c.imp)}</span></span><b style="font-size:24px">${brl(c.sug)}</b></div><div class="row" style="justify-content:space-between"><span class="meta">Margem</span><span class="meta">${pct(c.marg)}</span></div><div class="row" style="justify-content:space-between"><span class="meta">Lucro com esse preço</span><span class="meta">${brl(c.lucro)}</span></div>`;
   $('#ideNote').textContent=(c.fk.est?`Filamento estimado a ${brl(FIL_KG_DEF)} o kg até você cadastrar rolos no Estoque.`:`Filamento a ${brl(c.fk.kg)} o kg, média dos seus rolos${d.mat?' de '+d.mat:''}.`)+(c.unit?` Por unidade: ${c.nPl>1?'soma das '+c.nPl+' placas, cada uma':'a placa'} dividida pelas peças.`:'')+' Usa os custos e a margem da aba Custos.';
 }
 function renderIdeas(){
@@ -2076,7 +2078,7 @@ function renderIdeas(){
     return `<article class="card idea" data-ide="${esc(d.id)}"><div class="thumb">${u?`<img src="${esc(u)}" alt="${esc(d.nome)}" loading="lazy">`:'<span class="meta">Sem foto</span>'}<span class="stk">${esc(PRI[d.pri]||'Talvez')}</span></div>
     <div class="cb"><b>${esc(d.nome||'Sem nome')}</b><div class="meta">${[d.plat,d.cat,d.mat,d.cores>1?d.cores+' cores':'',d.ams?'AMS':''].filter(Boolean).map(esc).join(' · ')}</div>
     <div class="meta">${c.nPl>1?`${c.nPl} placas · ${hm(c.minTot)} de máquina`:`${hm(d.min)} · ${gr(d.g)}${n>1?` · ${n} fotos`:''}${d.prt?' · '+esc(prtSpec(d.prt).nome):''}${c.unit?` · ${Math.max(1,num(d.pc)||1)} por placa`:''}`}</div>
-    <div class="row"><span>Sugerido <b>${brl(c.sug)}</b>${c.unit?' por unidade':''}</span>${lk?`<a href="${esc(lk)}" target="_blank" rel="noopener noreferrer">Abrir modelo</a>`:''}</div></div></article>`}).join('');
+    <div class="meta">Sem imposto ${brl(c.sugSem)} · com imposto <b>${brl(c.sug)}</b>${c.unit?' por unidade':''}</div><div class="row"><span></span>${lk?`<a href="${esc(lk)}" target="_blank" rel="noopener noreferrer">Abrir modelo</a>`:''}</div></div></article>`}).join('');
 }
 $('#fIde').addEventListener('input',e=>{if(e.target.id==='dLink')ideLinkBtn();renderIdePrice()});
 $('#fIde').addEventListener('change',renderIdePrice);
